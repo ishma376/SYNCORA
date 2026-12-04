@@ -98,6 +98,52 @@ public class SnapshotController {
         }
     }
 
+    // Restore a workspace using its latest snapshot and subsequent events.
+    @GetMapping("/session/{sessionId}/restore")
+    public ResponseEntity<?> restoreWorkspace(
+            @PathVariable UUID sessionId,
+            Authentication authentication) {
+
+        try {
+            UUID userId = UUID.fromString(authentication.getName());
+
+            // Retrieve the latest snapshot.
+            Snapshot snapshot = snapshotService.getLatestSnapshot(
+                    sessionId,
+                    userId
+            );
+
+            // Get the sequence number represented by the snapshot.
+            Long lastSequenceNumber = snapshot.getSequenceNumber() != null
+                    ? snapshot.getSequenceNumber()
+                    : 0L;
+
+            // Retrieve only events created after the snapshot.
+            List<Map<String, Object>> events =
+                    snapshotService.getEventsAfterSnapshot(
+                            sessionId,
+                            userId,
+                            lastSequenceNumber
+                    )
+                    .stream()
+                    .map(this::eventToResponse)
+                    .toList();
+
+            // Return the snapshot and events together.
+            return ResponseEntity.ok(
+                    Map.of(
+                            "snapshot", toResponse(snapshot),
+                            "events", events
+                    )
+            );
+
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity
+                    .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", exception.getMessage()));
+        }
+    }
+
     // Prepare a safe snapshot response
     private Map<String, Object> toResponse(Snapshot snapshot) {
 
@@ -105,7 +151,26 @@ public class SnapshotController {
                 "snapshotId", snapshot.getSnapshotId(),
                 "sessionId", snapshot.getSession().getSessionId(),
                 "snapshotData", snapshot.getSnapshotData(),
+                "sequenceNumber",
+                snapshot.getSequenceNumber() != null
+                        ? snapshot.getSequenceNumber()
+                        : 0L,
                 "createdAt", snapshot.getCreatedAt()
+        );
+    }
+
+    // Prepare a safe event response.
+    private Map<String, Object> eventToResponse(
+            syncora_backend.entity.Event event) {
+
+        return Map.of(
+                "eventId", event.getEventId(),
+                "sessionId", event.getSession().getSessionId(),
+                "deviceId", event.getDevice().getDeviceId(),
+                "eventType", event.getEventType(),
+                "eventData", event.getEventData(),
+                "sequenceNumber", event.getSequenceNumber(),
+                "createdAt", event.getCreatedAt()
         );
     }
 }

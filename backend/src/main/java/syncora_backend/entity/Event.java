@@ -57,6 +57,10 @@ public class Event {
         return eventId;
     }
 
+    public void setEventId(UUID eventId) {
+        this.eventId = eventId;
+    }
+
     public Session getSession() {
         return session;
     }

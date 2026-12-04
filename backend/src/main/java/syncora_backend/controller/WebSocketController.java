@@ -46,7 +46,8 @@ public class WebSocketController {
                 request.getSessionId(),
                 request.getDeviceId(),
                 request.getEventType(),
-                request.getEventData()
+                request.getEventData(),
+                request.getClientEventId()
         );
 
         messagingTemplate.convertAndSend(

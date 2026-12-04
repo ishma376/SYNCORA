@@ -1,0 +1,469 @@
+
+.workspace-page {
+    min-height: 100vh;
+    display: flex;
+    background: #f5f7fb;
+    color: #172033;
+    font-family: inherit;
+}
+
+/* Sidebar */
+.workspace-sidebar {
+    width: 245px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 25px 18px;
+    box-sizing: border-box;
+    background: #ffffff;
+    border-right: 1px solid #e5e9f1;
+}
+
+.workspace-logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 45px;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+.workspace-logo-icon {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 10px;
+    background: #243b70;
+    color: #ffffff;
+}
+
+.sidebar-label {
+    margin: 0 0 12px 10px;
+    color: #929bad;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+
+.sidebar-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 13px 12px;
+    margin-bottom: 7px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #66738b;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+    transition: 0.2s;
+}
+
+.sidebar-link:hover {
+    background: #f3f5fa;
+}
+
+.sidebar-link.active {
+    background: #edf2ff;
+    color: #3157a5;
+    font-weight: 600;
+}
+
+.sidebar-bottom {
+    margin-top: auto;
+}
+
+.sidebar-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 15px 5px;
+    border-top: 1px solid #e5e9f1;
+}
+
+.user-avatar {
+    width: 35px;
+    height: 35px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: #edf2ff;
+    color: #3157a5;
+    font-weight: 700;
+}
+
+.user-details {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.user-details strong {
+    font-size: 12px;
+}
+
+.user-details small {
+    overflow: hidden;
+    color: #929bad;
+    font-size: 11px;
+    text-overflow: ellipsis;
+}
+
+.sidebar-logout {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 12px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: #778197;
+    cursor: pointer;
+}
+
+.sidebar-logout:hover {
+    background: #fff0f0;
+    color: #b42318;
+}
+
+/* Main content */
+.workspace-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.workspace-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 25px 40px;
+    background: #ffffff;
+    border-bottom: 1px solid #e5e9f1;
+}
+
+.workspace-breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 7px;
+    color: #929bad;
+    font-size: 12px;
+}
+
+.workspace-header h1 {
+    margin: 0;
+    font-size: 23px;
+}
+
+.workspace-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 13px;
+    border: 1px solid #dcefe2;
+    border-radius: 20px;
+    background: #f0faf3;
+    color: #25834a;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.workspace-status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #28a45a;
+}
+
+.workspace-content {
+    flex: 1;
+    padding: 35px 40px;
+}
+
+.workspace-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 25px;
+}
+
+.workspace-heading h2,
+.workspace-panel h2,
+.workspace-panel h3 {
+    margin-top: 0;
+}
+
+.workspace-heading h2 {
+    margin-bottom: 7px;
+    font-size: 21px;
+}
+
+.workspace-heading p,
+.workspace-panel > p,
+.notes-heading p {
+    margin: 0;
+    color: #929bad;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.workspace-session-label {
+    padding: 8px 12px;
+    border-radius: 7px;
+    background: #edf2ff;
+    color: #3157a5;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* Statistics */
+.workspace-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 25px;
+}
+
+.workspace-stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 22px;
+    border: 1px solid #e5e9f1;
+    border-radius: 12px;
+    background: #ffffff;
+}
+
+.workspace-stat-card span {
+    color: #778197;
+    font-size: 13px;
+}
+
+.workspace-stat-card strong {
+    color: #243b70;
+    font-size: 28px;
+}
+
+.workspace-stat-card small {
+    color: #929bad;
+    font-size: 11px;
+}
+
+/* Panels */
+.workspace-panel {
+    padding: 25px;
+    border: 1px solid #e5e9f1;
+    border-radius: 12px;
+    background: #ffffff;
+}
+
+.workspace-panel h3 {
+    margin-bottom: 8px;
+    font-size: 17px;
+}
+
+.workflow-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 15px;
+    margin-top: 25px;
+}
+
+.workflow-step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid #e5e9f1;
+    border-radius: 9px;
+    background: #ffffff;
+    color: #66738b;
+    cursor: pointer;
+    text-align: left;
+}
+
+.workflow-step span {
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: #edf0f5;
+    font-weight: 700;
+}
+
+.workflow-step.selected {
+    border-color: #5576c5;
+    background: #edf2ff;
+    color: #3157a5;
+    font-weight: 600;
+}
+
+.workflow-step.selected span {
+    background: #3157a5;
+    color: #ffffff;
+}
+
+.workflow-step.completed span {
+    background: #e5f5e9;
+    color: #25834a;
+}
+
+.workflow-current {
+    margin-top: 20px;
+    color: #5576c5;
+    font-size: 13px;
+}
+
+/* Reports and notes */
+.empty-workspace {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 55px 15px;
+    color: #929bad;
+    text-align: center;
+}
+
+.empty-workspace h3 {
+    margin: 15px 0 5px;
+    color: #34405a;
+}
+
+.empty-workspace p {
+    max-width: 350px;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.notes-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    margin-bottom: 22px;
+}
+
+.notes-heading h2 {
+    margin-bottom: 7px;
+    font-size: 20px;
+}
+
+.unsaved-indicator {
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: #fff7e8;
+    color: #a66b12;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.workspace-notes {
+    width: 100%;
+    min-height: 250px;
+    box-sizing: border-box;
+    padding: 16px;
+    resize: vertical;
+    border: 1px solid #dce2ed;
+    border-radius: 9px;
+    outline: none;
+    color: #34405a;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.7;
+}
+
+.workspace-notes:focus {
+    border-color: #5576c5;
+    box-shadow: 0 0 0 3px rgba(85, 118, 197, 0.1);
+}
+
+.notes-hint {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 13px;
+    color: #929bad;
+    font-size: 11px;
+    line-height: 1.6;
+}
+
+.workspace-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 18px 40px;
+    border-top: 1px solid #e5e9f1;
+    color: #929bad;
+    font-size: 11px;
+}
+
+/* Responsive layout */
+@media (max-width: 850px) {
+    .workspace-sidebar {
+        width: 190px;
+    }
+
+    .workspace-header,
+    .workspace-content {
+        padding-left: 22px;
+        padding-right: 22px;
+    }
+
+    .workspace-stats {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .workspace-page {
+        flex-direction: column;
+    }
+
+    .workspace-sidebar {
+        width: 100%;
+        min-height: auto;
+        padding: 15px;
+    }
+
+    .workspace-logo {
+        margin-bottom: 18px;
+    }
+
+    .sidebar-bottom {
+        margin-top: 15px;
+    }
+
+    .workspace-header {
+        padding: 20px;
+    }
+
+    .workspace-content {
+        padding: 20px;
+    }
+
+    .workflow-steps {
+        grid-template-columns: 1fr;
+    }
+
+    .notes-heading {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .workspace-footer {
+        padding: 16px 20px;
+    }
+}

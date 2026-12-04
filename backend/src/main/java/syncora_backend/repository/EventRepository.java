@@ -12,6 +12,9 @@ import java.util.UUID;
 
 public interface EventRepository extends JpaRepository<Event, UUID> {
 
+    // Find an existing event using its client-generated ID.
+    boolean existsByEventId(UUID eventId);
+
     // Retrieve all events belonging to a particular session
     List<Event> findAllBySession_SessionId(UUID sessionId);
 
@@ -23,6 +26,12 @@ public interface EventRepository extends JpaRepository<Event, UUID> {
     // Retrieve session events in sequence-number order
     List<Event> findAllBySession_SessionIdOrderBySequenceNumberAsc(
             UUID sessionId
+    );
+
+    // Retrieve only events newer than the device's last received sequence.
+    List<Event> findAllBySession_SessionIdAndSequenceNumberGreaterThanOrderBySequenceNumberAsc(
+            UUID sessionId,
+            Long lastSequenceNumber
     );
 
     // Find the highest sequence number currently used in a session

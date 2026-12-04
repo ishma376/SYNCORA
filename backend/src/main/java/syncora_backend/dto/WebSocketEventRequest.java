@@ -4,10 +4,19 @@ import java.util.UUID;
 
 public class WebSocketEventRequest {
 
+    private UUID clientEventId;
     private UUID sessionId;
     private UUID deviceId;
     private String eventType;
     private String eventData;
+
+    public UUID getClientEventId() {
+        return clientEventId;
+    }
+
+    public void setClientEventId(UUID clientEventId) {
+        this.clientEventId = clientEventId;
+    }
 
     public UUID getSessionId() {
         return sessionId;

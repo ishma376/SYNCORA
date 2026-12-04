@@ -1,15 +1,18 @@
 package syncora_backend.service;
 
+import syncora_backend.entity.Event;
 import syncora_backend.entity.Session;
 import syncora_backend.entity.Snapshot;
 
 import syncora_backend.repository.SessionRepository;
 import syncora_backend.repository.SnapshotRepository;
+import syncora_backend.repository.EventRepository;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -17,13 +20,16 @@ public class SnapshotService {
 
     private final SnapshotRepository snapshotRepository;
     private final SessionRepository sessionRepository;
+    private final EventRepository eventRepository;
 
     public SnapshotService(
             SnapshotRepository snapshotRepository,
-            SessionRepository sessionRepository) {
+            SessionRepository sessionRepository,
+            EventRepository eventRepository) {
 
         this.snapshotRepository = snapshotRepository;
         this.sessionRepository = sessionRepository;
+        this.eventRepository = eventRepository;
     }
 
     // Save a workspace snapshot
@@ -44,6 +50,11 @@ public class SnapshotService {
         Snapshot snapshot = new Snapshot();
         snapshot.setSession(session);
         snapshot.setSnapshotData(snapshotData);
+
+        Long latestSequenceNumber =
+                eventRepository.findMaxSequenceNumberBySessionId(sessionId);
+
+        snapshot.setSequenceNumber(latestSequenceNumber);
 
         return snapshotRepository.save(snapshot);
     }
@@ -95,5 +106,29 @@ public class SnapshotService {
         }
 
         return snapshots.get(0);
+    }
+
+    // Retrieve events created after a particular snapshot.
+    @Transactional(readOnly = true)
+    public List<Event> getEventsAfterSnapshot(
+            UUID sessionId,
+            UUID userId,
+            Long lastSequenceNumber) {
+
+        // Verify that this session belongs to the logged-in user.
+        sessionRepository
+                .findBySessionIdAndUser_UserId(sessionId, userId)
+                .orElseThrow(() ->
+                    new IllegalArgumentException(
+                        "Session not found or access denied."
+                    )
+                );
+
+        // Retrieve only events newer than the snapshot.
+        return eventRepository
+                .findAllBySession_SessionIdAndSequenceNumberGreaterThanOrderBySequenceNumberAsc(
+                        sessionId,
+                        lastSequenceNumber
+                );
     }
 }

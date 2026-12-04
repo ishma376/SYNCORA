@@ -23,6 +23,9 @@ public class Snapshot {
     @Column(name = "snapshot_data", nullable = false, columnDefinition = "TEXT")
     private String snapshotData;
 
+    @Column(name = "sequence_number")
+    private Long sequenceNumber;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -59,6 +62,14 @@ public class Snapshot {
 
     public void setSnapshotData(String snapshotData) {
         this.snapshotData = snapshotData;
+    }
+
+    public Long getSequenceNumber() {
+        return sequenceNumber;
+    }
+
+    public void setSequenceNumber(Long sequenceNumber) {
+        this.sequenceNumber = sequenceNumber;
     }
 
     public LocalDateTime getCreatedAt() {

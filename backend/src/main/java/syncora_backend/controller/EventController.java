@@ -77,6 +77,35 @@ public class EventController {
         }
     }
 
+    // Retrieve only events missed by a device.
+    @GetMapping("/session/{sessionId}/missing")
+    public ResponseEntity<?> getMissingEvents(
+            @PathVariable UUID sessionId,
+            @RequestParam(defaultValue = "0") Long afterSequence,
+            Authentication authentication) {
+
+        try {
+            UUID userId = UUID.fromString(authentication.getName());
+
+            List<Map<String, Object>> events =
+                    eventService.getMissingEvents(
+                            sessionId,
+                            userId,
+                            afterSequence
+                    )
+                    .stream()
+                    .map(this::toResponse)
+                    .toList();
+
+            return ResponseEntity.ok(events);
+
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity
+                    .status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", exception.getMessage()));
+        }
+    }
+
     // Prepare a safe event response
     private Map<String, Object> toResponse(Event event) {
 
@@ -86,6 +115,7 @@ public class EventController {
                 "deviceId", event.getDevice().getDeviceId(),
                 "eventType", event.getEventType(),
                 "eventData", event.getEventData(),
+                "sequenceNumber", event.getSequenceNumber(),
                 "createdAt", event.getCreatedAt()
         );
     }

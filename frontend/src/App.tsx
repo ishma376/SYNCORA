@@ -1,179 +1,196 @@
 
-import { useState } from 'react'
+import { ArrowRight, ShieldCheck, RefreshCw, Smartphone, Clock } from 'lucide-react'
 import './App.css'
+import { useNavigate } from 'react-router-dom'
 
 function App() {
-  const [isLoggedIn, setIsLoggedIn] = useState(false)
-
-  if (isLoggedIn) {
-    return (
-      <div className="dashboard-page">
-        <aside className="sidebar">
-          <div className="sidebar-brand">
-            <div className="brand-icon">S</div>
-            <h2>SYNCORA</h2>
-          </div>
-
-          <p className="sidebar-label">WORKSPACE</p>
-
-          <div className="sidebar-link active">
-            <span>▦</span> Dashboard
-          </div>
-
-          <div className="sidebar-link">
-            <span>◷</span> Recent Sessions
-          </div>
-
-          <div className="sidebar-link">
-            <span>↻</span> Recovery
-          </div>
-
-          <div className="sidebar-bottom">
-            <div className="sidebar-link">
-              <span>⚙</span> Settings
-            </div>
-
-            <button
-              className="logout-button"
-              onClick={() => setIsLoggedIn(false)}
-            >
-              Sign out
-            </button>
-          </div>
-        </aside>
-
-        <main className="dashboard-main">
-          <header className="dashboard-header">
-            <div>
-              <h2>My Workspace</h2>
-              <p>Welcome back! Continue where you left off.</p>
-            </div>
-
-            <div className="user-avatar">U</div>
-          </header>
-
-          <section className="welcome-section">
-            <div>
-              <p className="welcome-label">YOUR WORKSPACE</p>
-              <h1>Good to see you again!</h1>
-              <p>
-                Your work is important. SYNCORA helps you
-                continue exactly where you stopped.
-              </p>
-            </div>
-
-            <div className="welcome-icon">↗</div>
-          </section>
-
-          <section className="stats-section">
-            <div className="stat-card">
-              <p>Active Sessions</p>
-              <h2>01</h2>
-              <span>Your current workspace</span>
-            </div>
-
-            <div className="stat-card">
-              <p>Saved Workspaces</p>
-              <h2>03</h2>
-              <span>Ready to continue</span>
-            </div>
-
-            <div className="stat-card">
-              <p>Sync Status</p>
-              <h2 className="sync-status">Online</h2>
-              <span>Connection available</span>
-            </div>
-          </section>
-
-          <section className="workspace-section">
-            <div className="section-heading">
-              <div>
-                <h2>Continue Working</h2>
-                <p>Pick up from your previous activity.</p>
-              </div>
-
-              <button className="new-workspace-button">
-                + New Workspace
-              </button>
-            </div>
-
-            <div className="workspace-card">
-              <div className="workspace-symbol">▦</div>
-
-              <div className="workspace-info">
-                <h3>My First Dashboard</h3>
-                <p>Dashboard Builder · Last active just now</p>
-                <span className="progress-label">
-                  Workflow progress: Step 1 of 3
-                </span>
-              </div>
-
-              <button className="resume-button">
-                Resume Workspace →
-              </button>
-            </div>
-          </section>
-
-          <div className="dashboard-footer">
-            SYNCORA · Never lose your workflow.
-          </div>
-        </main>
-      </div>
-    )
-  }
+  const navigate = useNavigate()
 
   return (
-    <div className="login-page">
-      <div className="login-container">
-
-        <div className="brand">
+    <div className="landing-page">
+      <nav className="landing-nav">
+        <div className="landing-brand">
           <div className="brand-icon">S</div>
-          <h1>SYNCORA</h1>
+          <span>SYNCORA</span>
         </div>
 
-        <p className="tagline">
-          Never lose your workflow. Resume exactly where you left off.
-        </p>
-
-        <div className="login-card">
-          <h2>Welcome back</h2>
-          <p className="subtitle">
-            Sign in to continue your workspace.
-          </p>
-
-          <form onSubmit={(event) => {
-            event.preventDefault()
-            setIsLoggedIn(true)
-          }}>
-            <label htmlFor="email">Email address</label>
-            <input
-              id="email"
-              type="email"
-              placeholder="Enter your email"
-              required
-            />
-
-            <label htmlFor="password">Password</label>
-            <input
-              id="password"
-              type="password"
-              placeholder="Enter your password"
-              required
-            />
-
-            <button type="submit">Sign in</button>
-          </form>
-
-          <p className="signup-text">
-            Your work deserves to be remembered.
-          </p>
+        <div className="nav-actions">
+          <button className="nav-signin" onClick={() => navigate('/auth')}>
+            Sign in
+          </button>
+          <button className="nav-register" onClick={() => navigate('/auth')}>
+            Get started <ArrowRight size={16} />
+          </button>
         </div>
+      </nav>
 
-        <p className="footer-text">
-          SYNCORA · Your workflow, always in sync.
-        </p>
+      <main>
+        <section className="hero-section">
+          <div className="hero-content">
+            <div className="hero-tag">
+              <span className="status-dot"></span>
+              YOUR WORKFLOW, ALWAYS IN SYNC
+            </div>
 
-      </div>
+            <h1>
+              Your work never stops.
+              <span> Neither should you.</span>
+            </h1>
+
+            <p className="hero-description">
+              Continue exactly where you left off.
+              SYNCORA remembers your workspace, saves your progress,
+              and helps you recover unfinished work across devices.
+            </p>
+
+            <div className="hero-actions">
+              <button className="hero-primary" onClick={() => navigate('/auth')}>
+                Create your account <ArrowRight size={18} />
+              </button>
+              <button className="hero-secondary" onClick={() => navigate('/auth')}>
+                Sign in
+              </button>
+            </div>
+
+            <p className="hero-note">
+              Your workspace. Your progress. Always remembered.
+            </p>
+          </div>
+
+          <div className="hero-visual">
+            <div className="scene-glow"></div>
+
+            <div className="floating-label label-top">
+              <span className="live-dot"></span>
+              Workspace synchronized
+            </div>
+
+            <div className="workspace-scene">
+              <div className="back-panel"></div>
+
+              <div className="side-panel">
+                <div className="side-panel-icon">
+                  <Smartphone size={19} />
+                </div>
+                <strong>Other device</strong>
+                <span>Connected</span>
+                <div className="side-device-line"></div>
+                <div className="side-device-line short"></div>
+              </div>
+
+              <div className="main-3d-card">
+                <div className="scene-header">
+                  <div className="scene-brand">S</div>
+                  <div>
+                    <strong>My Workspace</strong>
+                    <small>Personal dashboard</small>
+                  </div>
+                  <span className="scene-menu">•••</span>
+                </div>
+
+                <div className="scene-divider"></div>
+
+                <div className="scene-welcome">
+                  <span>YOUR WORKSPACE</span>
+                  <h3>Welcome back!</h3>
+                  <p>Pick up exactly where you stopped.</p>
+                </div>
+
+                <div className="scene-widgets">
+                  <div className="scene-widget">
+                    <span>Active work</span>
+                    <strong>03</strong>
+                    <div className="widget-line"></div>
+                  </div>
+                  <div className="scene-widget">
+                    <span>Progress</span>
+                    <strong>72%</strong>
+                    <div className="widget-line progress"></div>
+                  </div>
+                </div>
+
+                <div className="scene-resume">
+                  <div className="resume-symbol">
+                    <RefreshCw size={19} />
+                  </div>
+                  <div>
+                    <strong>Business Dashboard</strong>
+                    <small>Last saved · Just now</small>
+                  </div>
+                  <ArrowRight size={17} />
+                </div>
+              </div>
+
+              <div className="floating-label label-bottom">
+                <ShieldCheck size={18} />
+                <span>Progress safely saved</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="features-section">
+          <div className="features-heading">
+            <span>WHY SYNCORA?</span>
+            <h2>Never start from zero again.</h2>
+            <p>
+              Your unfinished work deserves to be saved,
+              synchronized, and restored.
+            </p>
+          </div>
+
+          <div className="features-grid">
+            <article className="feature-card">
+              <div className="feature-icon">
+                <RefreshCw size={23} />
+              </div>
+              <h3>Real-time Sync</h3>
+              <p>
+                Keep your workspace updated across connected devices.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-icon">
+                <Clock size={23} />
+              </div>
+              <h3>Smart Recovery</h3>
+              <p>
+                Return to your previous session without losing progress.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-icon">
+                <Smartphone size={23} />
+              </div>
+              <h3>Cross-device Access</h3>
+              <p>
+                Continue your workflow from another device.
+              </p>
+            </article>
+
+            <article className="feature-card">
+              <div className="feature-icon">
+                <ShieldCheck size={23} />
+              </div>
+              <h3>Secure Workspace</h3>
+              <p>
+                Access your workspace through your registered account.
+              </p>
+            </article>
+          </div>
+        </section>
+      </main>
+
+      <footer className="landing-footer">
+        <div className="landing-brand">
+          <div className="brand-icon">S</div>
+          <span>SYNCORA</span>
+        </div>
+        <p>Never lose your workflow. Resume exactly where you left off.</p>
+        <small>© 2026 SYNCORA. All rights reserved.</small>
+      </footer>
     </div>
   )
 }
