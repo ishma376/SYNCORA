@@ -1,3 +1,4 @@
+
 package syncora_backend.service;
 
 import syncora_backend.entity.Device;
@@ -31,7 +32,7 @@ public class EventService {
         this.deviceRepository = deviceRepository;
     }
 
-    // Record a new workspace event
+    // Record a new workspace event with an automatic sequence number
     @Transactional
     public Event createEvent(
             UUID userId,
@@ -40,14 +41,19 @@ public class EventService {
             String eventType,
             String eventData) {
 
+        // Lock the session to prevent duplicate sequence numbers
         Session session = sessionRepository
-                .findBySessionIdAndUser_UserId(sessionId, userId)
+                .findBySessionIdAndUser_UserIdForUpdate(
+                        sessionId,
+                        userId
+                )
                 .orElseThrow(() ->
                     new IllegalArgumentException(
                         "Session not found or access denied."
                     )
                 );
 
+        // Verify that the device belongs to this user
         Device device = deviceRepository
                 .findByDeviceIdAndUser_UserId(deviceId, userId)
                 .orElseThrow(() ->
@@ -56,16 +62,22 @@ public class EventService {
                     )
                 );
 
+        // Find the current highest sequence number
+        Long currentSequence = eventRepository
+                .findMaxSequenceNumberBySessionId(sessionId);
+
+        // Assign the next sequence number
         Event event = new Event();
         event.setSession(session);
         event.setDevice(device);
         event.setEventType(eventType);
         event.setEventData(eventData);
+        event.setSequenceNumber(currentSequence + 1);
 
         return eventRepository.save(event);
     }
 
-    // Retrieve all events belonging to a session
+    // Retrieve all events belonging to a session in sequence order
     @Transactional(readOnly = true)
     public List<Event> getSessionEvents(
             UUID sessionId,
@@ -80,7 +92,7 @@ public class EventService {
                 );
 
         return eventRepository
-                .findAllBySession_SessionIdOrderByCreatedAtAsc(
+                .findAllBySession_SessionIdOrderBySequenceNumberAsc(
                         sessionId
                 );
     }

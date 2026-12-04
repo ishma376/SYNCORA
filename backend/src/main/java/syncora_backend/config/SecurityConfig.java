@@ -41,7 +41,9 @@ public class SecurityConfig {
                 .requestMatchers(
                     "/api/auth/register",
                     "/api/auth/login",
-                    "/api/health"
+                    "/api/health",
+                    "/ws",
+                    "/ws/**"
                 ).permitAll()
                 .anyRequest().authenticated()
             )

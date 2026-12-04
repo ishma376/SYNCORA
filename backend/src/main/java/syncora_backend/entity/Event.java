@@ -1,3 +1,4 @@
+
 package syncora_backend.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -30,6 +31,9 @@ public class Event {
 
     @Column(name = "event_data", nullable = false, columnDefinition = "TEXT")
     private String eventData;
+
+    @Column(name = "sequence_number", nullable = false)
+    private Long sequenceNumber;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -83,6 +87,14 @@ public class Event {
 
     public void setEventData(String eventData) {
         this.eventData = eventData;
+    }
+
+    public Long getSequenceNumber() {
+        return sequenceNumber;
+    }
+
+    public void setSequenceNumber(Long sequenceNumber) {
+        this.sequenceNumber = sequenceNumber;
     }
 
     public LocalDateTime getCreatedAt() {
