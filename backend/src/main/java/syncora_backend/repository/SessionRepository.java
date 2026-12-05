@@ -17,7 +17,7 @@ import java.util.UUID;
 public interface SessionRepository extends JpaRepository<Session, UUID> {
 
     // Find all sessions belonging to a particular user
-    List<Session> findAllByUser_UserId(UUID userId);
+    List<Session> findAllByUser_UserIdOrderByUpdatedAtDesc(UUID userId);
 
     // Find a particular session only if it belongs to that user
     Optional<Session> findBySessionIdAndUser_UserId(

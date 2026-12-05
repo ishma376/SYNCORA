@@ -467,3 +467,9 @@
         padding: 16px 20px;
     }
 }
+
+.dashboard-widget.selected {
+    border: 2px solid #5576c5;
+    box-shadow: 0 0 0 3px rgba(85, 118, 197, 0.12);
+    background: #f8faff;
+}

@@ -40,3 +40,21 @@ export async function removePendingEventByClientEventId(
         await offlineDB.pendingEvents.delete(matchingEvent.id);
     }
 }
+
+// Remove outdated full-workspace updates after a conflict is resolved.
+export async function removePendingWorkspaceEvents(
+    sessionId: string,
+    deviceId: string,
+    keepClientEventId: string
+): Promise<void> {
+    await offlineDB.pendingEvents
+        .where('sessionId')
+        .equals(sessionId)
+        .filter(
+            event =>
+                event.deviceId === deviceId &&
+                event.eventType === 'WORKSPACE_UPDATED' &&
+                event.clientEventId !== keepClientEventId
+        )
+        .delete();
+}

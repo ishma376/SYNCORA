@@ -24,6 +24,70 @@ interface RecoveryResponse {
     events: RecoveryEvent[];
 }
 
+function normalizeWorkspaceState(
+    state: Partial<WorkspaceState>
+): WorkspaceState {
+    const draft = state.workflowDraft;
+
+    return {
+        workspace:
+            typeof state.workspace === 'string'
+                ? state.workspace
+                : initialWorkspaceState.workspace,
+
+        activeTab:
+            ['dashboard', 'reports', 'notes'].includes(
+                String(state.activeTab)
+            )
+                ? state.activeTab as WorkspaceState['activeTab']
+                : initialWorkspaceState.activeTab,
+
+        workflowStep:
+            typeof state.workflowStep === 'number' &&
+            Number.isFinite(state.workflowStep)
+                ? state.workflowStep
+                : initialWorkspaceState.workflowStep,
+
+        unsavedText:
+            typeof state.unsavedText === 'string'
+                ? state.unsavedText
+                : initialWorkspaceState.unsavedText,
+
+        widgets: Array.isArray(state.widgets)
+            ? state.widgets
+            : [],
+
+        selectedWidgetId:
+            typeof state.selectedWidgetId === 'string' ||
+            state.selectedWidgetId === null
+                ? state.selectedWidgetId
+                : null,
+
+        calculations: Array.isArray(state.calculations)
+            ? state.calculations
+            : [],
+
+        workflowDraft: {
+            formData:
+                draft &&
+                typeof draft.formData === 'object' &&
+                draft.formData !== null &&
+                !Array.isArray(draft.formData)
+                    ? draft.formData
+                    : {},
+
+            completedActions:
+                draft &&
+                Array.isArray(draft.completedActions)
+                    ? draft.completedActions.filter(
+                        (action): action is string =>
+                            typeof action === 'string'
+                    )
+                    : []
+        }
+    };
+}
+
 // Rebuilds the workspace using its snapshot and later events.
 export function reconstructWorkspace(
     recoveryData: RecoveryResponse
@@ -55,7 +119,7 @@ export function reconstructWorkspace(
             }
         }
 
-        return workspace;
+        return normalizeWorkspaceState(workspace);
 
     } catch (error) {
         console.error('Workspace reconstruction failed:', error);

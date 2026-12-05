@@ -73,6 +73,10 @@ public class Event {
         return device;
     }
 
+    public UUID getDeviceId() {
+        return device != null ? device.getDeviceId() : null;
+    }
+
     public void setDevice(Device device) {
         this.device = device;
     }

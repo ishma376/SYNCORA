@@ -63,7 +63,8 @@ function sendEvent(
     }
 ): void {
 
-    if (!client.connected) {
+    if (!client.connected || !navigator.onLine) {
+        console.log('Browser offline or WebSocket disconnected. Event remains queued.');
         return;
     }
 

@@ -56,6 +56,9 @@ public class SnapshotService {
 
         snapshot.setSequenceNumber(latestSequenceNumber);
 
+        // Update the session's last activity time.
+        session.touch();
+
         return snapshotRepository.save(snapshot);
     }
 

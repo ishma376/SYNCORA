@@ -43,7 +43,7 @@ public class SessionService {
     @Transactional(readOnly = true)
     public List<Session> getUserSessions(UUID userId) {
 
-        return sessionRepository.findAllByUser_UserId(userId);
+        return sessionRepository.findAllByUser_UserIdOrderByUpdatedAtDesc(userId);
     }
 
     @Transactional(readOnly = true)

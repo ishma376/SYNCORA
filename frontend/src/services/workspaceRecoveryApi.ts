@@ -12,6 +12,7 @@ interface RecoverySnapshot {
 
 interface RecoveryEvent {
     eventId: string;
+    deviceId: string;
     eventType: string;
     eventData: string;
     sequenceNumber: number;
@@ -25,6 +26,7 @@ interface RecoveryResponse {
 export interface WorkspaceRecoveryResult {
     workspace: WorkspaceState;
     lastSequenceNumber: number;
+    lastDeviceId: string | null;
 }
 
 // Download and reconstruct a workspace, including its latest event sequence.
@@ -80,9 +82,19 @@ export async function restoreWorkspaceSessionWithSequence(
         ...eventSequences
     );
 
+    const orderedEvents = [...recoveryData.events].sort(
+        (a, b) => a.sequenceNumber - b.sequenceNumber
+    );
+
+    const lastDeviceId =
+        orderedEvents.length > 0
+            ? orderedEvents[orderedEvents.length - 1].deviceId
+            : null;
+
     return {
         workspace,
-        lastSequenceNumber
+        lastSequenceNumber,
+        lastDeviceId
     };
 }
 

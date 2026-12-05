@@ -131,6 +131,9 @@ public class EventService {
         event.setEventData(eventData);
         event.setSequenceNumber(currentSequence + 1);
 
+        // Update the session's last activity time.
+        session.touch();
+
         return eventRepository.save(event);
     }
 

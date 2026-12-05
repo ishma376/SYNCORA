@@ -10,7 +10,9 @@ import {
     LogOut,
     ChevronRight,
     Wifi,
-    Save
+    WifiOff,
+    Save,
+    RotateCcw
 } from 'lucide-react';
 
 import { useAuthStore } from '../store/authStore';
@@ -18,12 +20,24 @@ import {
     restoreWorkspaceSessionWithSequence,
     fetchMissingWorkspaceEvents
 } from '../services/workspaceRecoveryApi';
+import {
+    detectWorkspaceConflicts,
+    type SyncWorkspaceState
+} from '../services/workspaceConflictService';
+import type { WorkspaceConflict } from '../types/workspaceConflict';
+import { initialWorkspaceState } from '../types/workspace';
 import { getOrRegisterDevice } from '../services/deviceService';
 import {
     subscribeToSyncConfirmations,
     queueWorkspaceEvent,
     replayPendingEvents
 } from '../services/offlineSyncManager';
+import { removePendingWorkspaceEvents } from '../services/offlineService';
+import {
+    saveWorkspaceRecoverySnapshot,
+    getWorkspaceRecoverySnapshot
+} from '../services/localWorkspaceRecoveryService';
+import { evaluateCalculation } from '../services/calculationService';
 import './WorkspacePage.css';
 
 type WorkspaceTab = 'dashboard' | 'reports' | 'notes';
@@ -40,29 +54,85 @@ function WorkspacePage() {
     const [activeTab, setActiveTab] =
         useState<WorkspaceTab>('dashboard');
 
+    const [connectionStatus, setConnectionStatus] = useState<
+        'online' | 'offline' | 'reconnecting'
+    >(navigator.onLine ? 'reconnecting' : 'offline');
+
     const [workflowStep, setWorkflowStep] = useState(1);
 
     const [unsavedText, setUnsavedText] = useState('');
 
-    const currentWorkspaceStateRef = useRef({
+    const [widgets, setWidgets] = useState(
+        initialWorkspaceState.widgets
+    );
+
+    const [selectedWidgetId, setSelectedWidgetId] = useState<
+        string | null
+    >(initialWorkspaceState.selectedWidgetId);
+
+    const [calculations, setCalculations] = useState(
+        initialWorkspaceState.calculations
+    );
+
+    const [calculationErrors, setCalculationErrors] = useState<
+        Record<string, string>
+    >({});
+
+    const [workflowDraft, setWorkflowDraft] = useState(
+        initialWorkspaceState.workflowDraft
+    );
+
+    const currentWorkspaceStateRef = useRef<SyncWorkspaceState>({
         activeTab,
         workflowStep,
-        unsavedText
+        unsavedText,
+        widgets,
+        selectedWidgetId,
+        calculations,
+        workflowDraft
     });
 
     currentWorkspaceStateRef.current = {
         activeTab,
         workflowStep,
-        unsavedText
+        unsavedText,
+        widgets,
+        selectedWidgetId,
+        calculations,
+        workflowDraft
     };
 
+    const [isUiPositionRestored, setIsUiPositionRestored] = useState(false);
+
+    const uiPositionRef = useRef({
+        scrollX: 0,
+        scrollY: 0,
+        focusedElementId: null as string | null
+    });
+
     const [isRestoring, setIsRestoring] = useState(true);
+    const [isStartingFresh, setIsStartingFresh] = useState(false);
     const [deviceId, setDeviceId] = useState<string | null>(null);
     const lastSavedState = useRef<string | null>(null);
+    const sharedBaselineState = useRef<SyncWorkspaceState>({
+        activeTab,
+        workflowStep,
+        unsavedText,
+        widgets,
+        selectedWidgetId,
+        calculations,
+        workflowDraft
+    });
+
+    const [workspaceConflicts, setWorkspaceConflicts] =
+        useState<WorkspaceConflict[]>([]);
+    const hasUnresolvedConflictsRef = useRef(false);
+
     const lastSequenceNumberRef = useRef(0);
     const incomingEventsBufferRef = useRef(
         new Map<number, {
             eventId: string;
+            deviceId: string;
             eventType: string;
             eventData: string;
             sequenceNumber: number;
@@ -72,30 +142,32 @@ function WorkspacePage() {
 
     const processIncomingWorkspaceEvent = (incomingEvent: {
         eventId: string;
+        deviceId: string;
         eventType: string;
         eventData: string;
         sequenceNumber: number;
     }) => {
-        const lastSequence = lastSequenceNumberRef.current;
-
         // Ignore events that have already been processed.
-        if (incomingEvent.sequenceNumber <= lastSequence) {
+        if (
+            incomingEvent.sequenceNumber <=
+            lastSequenceNumberRef.current
+        ) {
             return;
         }
 
-        // Store the event until it is its turn to be processed.
+        // Buffer events until they arrive in sequence.
         incomingEventsBufferRef.current.set(
             incomingEvent.sequenceNumber,
             incomingEvent
         );
 
-        // Process only consecutive events.
         while (
             incomingEventsBufferRef.current.has(
                 lastSequenceNumberRef.current + 1
             )
         ) {
-            const nextSequence = lastSequenceNumberRef.current + 1;
+            const nextSequence =
+                lastSequenceNumberRef.current + 1;
 
             const nextEvent =
                 incomingEventsBufferRef.current.get(nextSequence);
@@ -104,27 +176,100 @@ function WorkspacePage() {
 
             try {
                 if (nextEvent.eventType === 'WORKSPACE_UPDATED') {
-                    const changes = JSON.parse(nextEvent.eventData);
+                    const parsedRemoteState = JSON.parse(
+                        nextEvent.eventData
+                    ) as Partial<SyncWorkspaceState>;
 
-                    const updatedState = {
-                        ...currentWorkspaceStateRef.current,
-                        ...changes
+                    const remoteState: SyncWorkspaceState = {
+                        ...sharedBaselineState.current,
+                        ...parsedRemoteState
                     };
 
-                    currentWorkspaceStateRef.current = updatedState;
+                    // Events sent by this browser update the shared baseline,
+                    // but must not be treated as remote conflicts.
+                    if (nextEvent.deviceId === deviceId) {
+                        sharedBaselineState.current = {
+                            ...remoteState
+                        };
+                    } else {
+                        const localState: SyncWorkspaceState = {
+                            ...currentWorkspaceStateRef.current
+                        };
 
-                    if (
-                        ['dashboard', 'reports', 'notes'].includes(
-                            updatedState.activeTab
-                        )
-                    ) {
-                        setActiveTab(updatedState.activeTab as WorkspaceTab);
+                        const result = detectWorkspaceConflicts(
+                            sharedBaselineState.current,
+                            localState,
+                            remoteState,
+                            nextEvent.deviceId,
+                            nextEvent.sequenceNumber
+                        );
+
+                        sharedBaselineState.current = {
+                            ...remoteState
+                        };
+
+                        const mergedActiveTab: WorkspaceTab =
+                            ['dashboard', 'reports', 'notes'].includes(
+                                result.mergedState.activeTab
+                            )
+                                ? result.mergedState.activeTab as WorkspaceTab
+                                : currentWorkspaceStateRef.current.activeTab;
+
+                        currentWorkspaceStateRef.current = {
+                            ...currentWorkspaceStateRef.current,
+                            ...result.mergedState,
+                            activeTab: mergedActiveTab
+                        };
+
+                        setActiveTab(mergedActiveTab);
+
+                        setWorkflowStep(
+                            result.mergedState.workflowStep
+                        );
+
+                        setUnsavedText(
+                            result.mergedState.unsavedText
+                        );
+
+                        setWidgets(
+                            result.mergedState.widgets ??
+                            currentWorkspaceStateRef.current.widgets ??
+                            []
+                        );
+
+                        setSelectedWidgetId(
+                            result.mergedState.selectedWidgetId ??
+                            currentWorkspaceStateRef.current.selectedWidgetId ??
+                            null
+                        );
+
+                        setCalculations(
+                            result.mergedState.calculations ??
+                            currentWorkspaceStateRef.current.calculations ??
+                            []
+                        );
+
+                        setWorkflowDraft(
+                            result.mergedState.workflowDraft ??
+                            currentWorkspaceStateRef.current.workflowDraft ?? {
+                                formData: {},
+                                completedActions: []
+                            }
+                        );
+
+                        if (result.conflicts.length > 0) {
+                            hasUnresolvedConflictsRef.current = true;
+
+                            setWorkspaceConflicts(previous => [
+                                ...previous,
+                                ...result.conflicts
+                            ]);
+                        }
+
+                        lastSavedState.current = JSON.stringify(
+                            remoteState
+                        );
                     }
-
-                    setWorkflowStep(updatedState.workflowStep);
-                    setUnsavedText(updatedState.unsavedText);
-
-                    lastSavedState.current = JSON.stringify(updatedState);
                 }
             } catch (error) {
                 console.error(
@@ -133,7 +278,6 @@ function WorkspacePage() {
                 );
             }
 
-            // Advance the sequence even if an event cannot be applied.
             lastSequenceNumberRef.current = nextSequence;
 
             incomingEventsBufferRef.current.delete(nextSequence);
@@ -141,7 +285,7 @@ function WorkspacePage() {
     };
 
     useEffect(() => {
-        if (!token || !sessionId) return;
+        if (!token || !sessionId || !deviceId) return;
 
         let cancelled = false;
 
@@ -150,10 +294,41 @@ function WorkspacePage() {
                 setIsRestoring(true);
 
                 const recoveryResult = await restoreWorkspaceSessionWithSequence(token!, sessionId!);
-                const restoredState = recoveryResult.workspace;
                 lastSequenceNumberRef.current = recoveryResult.lastSequenceNumber;
 
                 if (cancelled) return;
+
+                let restoredState = recoveryResult.workspace;
+
+                // Check whether this device has a local recovery snapshot.
+                const localSnapshot = await getWorkspaceRecoverySnapshot(
+                    sessionId!,
+                    deviceId!
+                );
+
+                if (
+                    localSnapshot &&
+                    localSnapshot.baseSequenceNumber ===
+                        recoveryResult.lastSequenceNumber
+                ) {
+                    try {
+                        const localState = JSON.parse(
+                            localSnapshot.workspaceData
+                        );
+
+                        restoredState = {
+                            ...restoredState,
+                            ...localState
+                        };
+
+                        console.log('Recovered workspace from local snapshot.');
+                    } catch (error) {
+                        console.error(
+                            'Local recovery snapshot is invalid:',
+                            error
+                        );
+                    }
+                }
 
                 const validTabs: WorkspaceTab[] = [
                     'dashboard',
@@ -171,12 +346,54 @@ function WorkspacePage() {
 
                 setWorkflowStep(restoredState.workflowStep);
                 setUnsavedText(restoredState.unsavedText);
+                setWidgets(restoredState.widgets ?? []);
+                setSelectedWidgetId(restoredState.selectedWidgetId ?? null);
+                setCalculations(restoredState.calculations ?? []);
 
-                lastSavedState.current = JSON.stringify({
+                setWorkflowDraft(
+                    restoredState.workflowDraft ?? {
+                        formData: {},
+                        completedActions: []
+                    }
+                );
+
+                // Keep the confirmed server state as the conflict baseline.
+                const serverState = recoveryResult.workspace;
+
+                const serverBaseline: SyncWorkspaceState = {
+                    activeTab: serverState.activeTab,
+                    workflowStep: serverState.workflowStep,
+                    unsavedText: serverState.unsavedText,
+                    widgets: serverState.widgets ?? [],
+                    selectedWidgetId: serverState.selectedWidgetId ?? null,
+                    calculations: serverState.calculations ?? [],
+                    workflowDraft: serverState.workflowDraft ?? {
+                        formData: {},
+                        completedActions: []
+                    }
+                };
+
+                // Keep the recovered local state as this device's working state.
+                const localWorkingState: SyncWorkspaceState = {
                     activeTab: restoredState.activeTab,
                     workflowStep: restoredState.workflowStep,
-                    unsavedText: restoredState.unsavedText
-                });
+                    unsavedText: restoredState.unsavedText,
+                    widgets: restoredState.widgets ?? [],
+                    selectedWidgetId: restoredState.selectedWidgetId ?? null,
+                    calculations: restoredState.calculations ?? [],
+                    workflowDraft: restoredState.workflowDraft ?? {
+                        formData: {},
+                        completedActions: []
+                    }
+                };
+
+                sharedBaselineState.current = serverBaseline;
+
+                currentWorkspaceStateRef.current = localWorkingState;
+
+                // Comparing against the server state allows recovered local changes
+                // to be queued by the existing automatic synchronization effect.
+                lastSavedState.current = JSON.stringify(serverBaseline);
 
                 console.log('Workspace restored:', restoredState);
 
@@ -194,10 +411,10 @@ function WorkspacePage() {
         return () => {
             cancelled = true;
         };
-    }, [token, sessionId]);
+    }, [token, sessionId, deviceId]);
 
     useEffect(() => {
-        if (isRestoring || !token || !userId) return;
+        if (!token || !userId || deviceId) return;
 
         let cancelled = false;
 
@@ -222,7 +439,97 @@ function WorkspacePage() {
         return () => {
             cancelled = true;
         };
-    }, [isRestoring, token, userId]);
+    }, [token, userId, deviceId]);
+
+    useEffect(() => {
+        if (!sessionId || !deviceId || isRestoring) {
+            return;
+        }
+
+        const storageKey = `syncora-ui-position-${sessionId}-${deviceId}`;
+
+        const savedPosition = localStorage.getItem(storageKey);
+
+        if (savedPosition) {
+            try {
+                const position = JSON.parse(savedPosition);
+
+                uiPositionRef.current = {
+                    scrollX: position.scrollX ?? 0,
+                    scrollY: position.scrollY ?? 0,
+                    focusedElementId: position.focusedElementId ?? null
+                };
+
+                requestAnimationFrame(() => {
+                    window.scrollTo(
+                        uiPositionRef.current.scrollX,
+                        uiPositionRef.current.scrollY
+                    );
+
+                    if (uiPositionRef.current.focusedElementId) {
+                        document
+                            .getElementById(
+                                uiPositionRef.current.focusedElementId
+                            )
+                            ?.focus();
+                    }
+
+                    setIsUiPositionRestored(true);
+                });
+            } catch (error) {
+                console.error('UI position restoration failed:', error);
+                setIsUiPositionRestored(true);
+            }
+        } else {
+            setIsUiPositionRestored(true);
+        }
+    }, [sessionId, deviceId, isRestoring]);
+
+    useEffect(() => {
+        if (!isUiPositionRestored || !sessionId || !deviceId) {
+            return;
+        }
+
+        const storageKey = `syncora-ui-position-${sessionId}-${deviceId}`;
+
+        let saveTimeout: number;
+
+        const saveUiPosition = () => {
+            window.clearTimeout(saveTimeout);
+
+            saveTimeout = window.setTimeout(() => {
+                const activeElement = document.activeElement;
+
+                const focusedElementId =
+                    activeElement instanceof HTMLElement &&
+                    activeElement.id
+                        ? activeElement.id
+                        : null;
+
+                uiPositionRef.current = {
+                    scrollX: window.scrollX,
+                    scrollY: window.scrollY,
+                    focusedElementId
+                };
+
+                localStorage.setItem(
+                    storageKey,
+                    JSON.stringify(uiPositionRef.current)
+                );
+            }, 300);
+        };
+
+        window.addEventListener('scroll', saveUiPosition);
+        document.addEventListener('focusin', saveUiPosition);
+        document.addEventListener('focusout', saveUiPosition);
+
+        return () => {
+            window.removeEventListener('scroll', saveUiPosition);
+            document.removeEventListener('focusin', saveUiPosition);
+            document.removeEventListener('focusout', saveUiPosition);
+            window.clearTimeout(saveTimeout);
+        };
+    }, [isUiPositionRestored, sessionId, deviceId]);
 
     useEffect(() => {
         console.log('Auto-save effect check:', {
@@ -259,6 +566,7 @@ function WorkspacePage() {
                 );
 
                 console.log('SYNCORA WebSocket connected.');
+                setConnectionStatus('online');
 
                 // Listen for server confirmations.
                 subscribeToSyncConfirmations(client);
@@ -271,6 +579,7 @@ function WorkspacePage() {
                             const event = JSON.parse(message.body);
                             processIncomingWorkspaceEvent({
                                 eventId: event.eventId,
+                                deviceId: event.deviceId,
                                 eventType: event.eventType,
                                 eventData: event.eventData,
                                 sequenceNumber: event.sequenceNumber
@@ -304,7 +613,11 @@ function WorkspacePage() {
                     }
 
                     // Then replay this device's locally saved offline events.
-                    await replayPendingEvents(client);
+                    if (hasUnresolvedConflictsRef.current) {
+                        console.warn('Pending events are paused until conflicts are resolved.');
+                    } else {
+                        await replayPendingEvents(client);
+                    }
 
                 } catch (error) {
                     console.error(
@@ -319,21 +632,62 @@ function WorkspacePage() {
                     'SYNCORA STOMP error:',
                     frame.headers['message']
                 );
+
+                setConnectionStatus(
+                    navigator.onLine ? 'reconnecting' : 'offline'
+                );
             },
 
             onWebSocketError: (error) => {
                 console.error('SYNCORA WebSocket error:', error);
+
+                setConnectionStatus(
+                    navigator.onLine ? 'reconnecting' : 'offline'
+                );
             },
 
             onWebSocketClose: () => {
                 console.log('SYNCORA offline. Reconnecting...');
+
+                setConnectionStatus(
+                    navigator.onLine ? 'reconnecting' : 'offline'
+                );
             }
         });
 
         stompClientRef.current = client;
+
+        // Replay pending events when browser connectivity returns.
+        const handleBrowserOnline = () => {
+            console.log('Browser connection restored.');
+            setConnectionStatus(
+                client.connected ? 'online' : 'reconnecting'
+            );
+
+            if (client.connected) {
+                void replayPendingEvents(client).catch(error => {
+                    console.error('Pending event replay failed:', error);
+                });
+            } else {
+                console.log(
+                    'WebSocket is reconnecting. Pending events will replay after connection.'
+                );
+            }
+        };
+
+        const handleBrowserOffline = () => {
+            console.log('Browser connection lost.');
+            setConnectionStatus('offline');
+        };
+
+        window.addEventListener('online', handleBrowserOnline);
+        window.addEventListener('offline', handleBrowserOffline);
+
         client.activate();
 
         return () => {
+            window.removeEventListener('online', handleBrowserOnline);
+            window.removeEventListener('offline', handleBrowserOffline);
             stompClientRef.current = null;
             void client.deactivate();
         };
@@ -346,7 +700,8 @@ function WorkspacePage() {
             !token ||
             !sessionId ||
             !deviceId ||
-            !lastSavedState.current
+            !lastSavedState.current ||
+            workspaceConflicts.length > 0
         ) {
             return;
         }
@@ -354,7 +709,11 @@ function WorkspacePage() {
         const currentState = {
             activeTab,
             workflowStep,
-            unsavedText
+            unsavedText,
+            widgets,
+            selectedWidgetId,
+            calculations,
+            workflowDraft
         };
 
         const currentStateJSON = JSON.stringify(currentState);
@@ -395,10 +754,73 @@ function WorkspacePage() {
         activeTab,
         workflowStep,
         unsavedText,
+        widgets,
+        selectedWidgetId,
+        calculations,
+        workflowDraft,
         isRestoring,
         token,
         sessionId,
-        deviceId
+        deviceId,
+        workspaceConflicts
+    ]);
+
+    // Save the latest workspace state locally for crash recovery.
+    useEffect(() => {
+        if (
+            isRestoring ||
+            !token ||
+            !sessionId ||
+            !deviceId ||
+            workspaceConflicts.length > 0
+        ) {
+            return;
+        }
+
+        const currentState = {
+            activeTab,
+            workflowStep,
+            unsavedText,
+            widgets,
+            selectedWidgetId,
+            calculations,
+            workflowDraft
+        };
+
+        const timeoutId = window.setTimeout(async () => {
+            try {
+                await saveWorkspaceRecoverySnapshot(
+                    sessionId,
+                    deviceId,
+                    JSON.stringify(currentState),
+                    lastSequenceNumberRef.current
+                );
+
+                console.log('Local recovery snapshot saved.');
+            } catch (error) {
+                console.error(
+                    'Local recovery snapshot saving failed:',
+                    error
+                );
+            }
+        }, 100);
+
+        return () => {
+            window.clearTimeout(timeoutId);
+        };
+    }, [
+        activeTab,
+        workflowStep,
+        unsavedText,
+        widgets,
+        selectedWidgetId,
+        calculations,
+        workflowDraft,
+        isRestoring,
+        token,
+        sessionId,
+        deviceId,
+        workspaceConflicts
     ]);
 
     if (!token || !sessionId) {
@@ -409,6 +831,218 @@ function WorkspacePage() {
     function handleLogout() {
         logout();
         navigate('/');
+    }
+
+    async function handleStartFresh() {
+        if (!token || !sessionId || !deviceId) {
+            return;
+        }
+
+        if (workspaceConflicts.length > 0) {
+            alert('Please resolve synchronization conflicts before starting fresh.');
+            return;
+        }
+
+        const confirmed = window.confirm(
+            'Start fresh? Your current workspace will be reset, but its previous history will be preserved.'
+        );
+
+        if (!confirmed) return;
+
+        try {
+            setIsStartingFresh(true);
+
+            const freshState: SyncWorkspaceState = {
+                activeTab: 'dashboard',
+                workflowStep: 1,
+                unsavedText: '',
+                widgets: [],
+                selectedWidgetId: null,
+                calculations: [],
+                workflowDraft: {
+                    formData: {},
+                    completedActions: []
+                }
+            };
+
+            const client = stompClientRef.current;
+
+            if (!client) {
+                throw new Error('Synchronization is not initialized.');
+            }
+
+            const freshEventId = await queueWorkspaceEvent(client, {
+                sessionId,
+                deviceId,
+                eventType: 'WORKSPACE_UPDATED',
+                eventData: JSON.stringify(freshState)
+            });
+
+            await removePendingWorkspaceEvents(
+                sessionId,
+                deviceId,
+                freshEventId
+            );
+
+            currentWorkspaceStateRef.current = freshState;
+            sharedBaselineState.current = { ...freshState };
+            lastSavedState.current = JSON.stringify(freshState);
+
+            setActiveTab(freshState.activeTab);
+            setWorkflowStep(freshState.workflowStep);
+            setUnsavedText(freshState.unsavedText);
+            setWidgets(freshState.widgets ?? []);
+            setSelectedWidgetId(freshState.selectedWidgetId ?? null);
+            setCalculations(freshState.calculations ?? []);
+            setWorkflowDraft(
+                freshState.workflowDraft ?? {
+                    formData: {},
+                    completedActions: []
+                }
+            );
+
+            console.log('Fresh workspace state queued successfully.');
+
+        } catch (error) {
+            console.error('Could not start fresh:', error);
+            alert('Could not reset the workspace. Please try again.');
+        } finally {
+            setIsStartingFresh(false);
+        }
+    }
+
+    async function resolveWorkspaceConflict(
+        conflict: WorkspaceConflict,
+        choice: 'local' | 'remote'
+    ) {
+        const nextState: SyncWorkspaceState = {
+            ...currentWorkspaceStateRef.current
+        };
+
+        if (choice === 'remote') {
+            switch (conflict.field) {
+                case 'activeTab':
+                    if (
+                        ['dashboard', 'reports', 'notes'].includes(
+                            String(conflict.serverValue)
+                        )
+                    ) {
+                        nextState.activeTab =
+                            conflict.serverValue as WorkspaceTab;
+                    }
+                    break;
+
+                case 'workflowStep':
+                    if (typeof conflict.serverValue === 'number') {
+                        nextState.workflowStep = conflict.serverValue;
+                    }
+                    break;
+
+                case 'unsavedText':
+                    if (typeof conflict.serverValue === 'string') {
+                        nextState.unsavedText = conflict.serverValue;
+                    }
+                    break;
+
+                case 'widgets':
+                    if (Array.isArray(conflict.serverValue)) {
+                        nextState.widgets = conflict.serverValue as NonNullable<
+                            SyncWorkspaceState['widgets']
+                        >;
+                    }
+                    break;
+
+                case 'selectedWidgetId':
+                    if (
+                        typeof conflict.serverValue === 'string' ||
+                        conflict.serverValue === null
+                    ) {
+                        nextState.selectedWidgetId =
+                            conflict.serverValue;
+                    }
+                    break;
+
+                case 'calculations':
+                    if (Array.isArray(conflict.serverValue)) {
+                        nextState.calculations = conflict.serverValue as NonNullable<
+                            SyncWorkspaceState['calculations']
+                        >;
+                    }
+                    break;
+
+                case 'workflowDraft':
+                    if (
+                        typeof conflict.serverValue === 'object' &&
+                        conflict.serverValue !== null &&
+                        'formData' in conflict.serverValue &&
+                        'completedActions' in conflict.serverValue
+                    ) {
+                        nextState.workflowDraft =
+                            conflict.serverValue as NonNullable<
+                                SyncWorkspaceState['workflowDraft']
+                            >;
+                    }
+                    break;
+            }
+        }
+
+        currentWorkspaceStateRef.current = {
+            ...nextState
+        };
+
+        setActiveTab(nextState.activeTab);
+        setWorkflowStep(nextState.workflowStep);
+        setUnsavedText(nextState.unsavedText);
+        setWidgets(nextState.widgets ?? []);
+        setSelectedWidgetId(nextState.selectedWidgetId ?? null);
+        setCalculations(nextState.calculations ?? []);
+        setWorkflowDraft(
+            nextState.workflowDraft ?? {
+                formData: {},
+                completedActions: []
+            }
+        );
+
+        const remainingConflicts = workspaceConflicts.filter(
+            item => !(
+                item.field === conflict.field &&
+                item.sequenceNumber === conflict.sequenceNumber
+            )
+        );
+
+        setWorkspaceConflicts(remainingConflicts);
+        hasUnresolvedConflictsRef.current =
+            remainingConflicts.length > 0;
+
+        // Save the final resolved workspace after all conflicts are resolved.
+        if (remainingConflicts.length === 0) {
+            try {
+                const client = stompClientRef.current;
+
+                if (!client || !token || !sessionId || !deviceId) {
+                    throw new Error('Synchronization is not ready.');
+                }
+
+                const resolvedEventId = await queueWorkspaceEvent(client, {
+                    sessionId,
+                    deviceId,
+                    eventType: 'WORKSPACE_UPDATED',
+                    eventData: JSON.stringify(nextState)
+                });
+
+                await removePendingWorkspaceEvents(
+                    sessionId,
+                    deviceId,
+                    resolvedEventId
+                );
+
+                lastSavedState.current = JSON.stringify(nextState);
+
+                console.log('Workspace conflict resolved and saved.');
+            } catch (error) {
+                console.error('Could not save conflict resolution:', error);
+            }
+        }
     }
 
     return (
@@ -489,14 +1123,103 @@ function WorkspacePage() {
                         <h1>My Workspace</h1>
                     </div>
 
-                    <div className="workspace-status">
+                    <div className={`workspace-status ${connectionStatus}`}>
                         <span className="workspace-status-dot"></span>
-                        <Wifi size={16} />
-                        Online
+
+                        {connectionStatus === 'online' ? (
+                            <>
+                                <Wifi size={16} />
+                                Online
+                            </>
+                        ) : connectionStatus === 'offline' ? (
+                            <>
+                                <WifiOff size={16} />
+                                Offline
+                            </>
+                        ) : (
+                            <>
+                                <RefreshCw size={16} />
+                                Reconnecting...
+                            </>
+                        )}
                     </div>
+                    <button
+                        onClick={() => void handleStartFresh()}
+                        disabled={
+                            isStartingFresh ||
+                            isRestoring ||
+                            !deviceId ||
+                            workspaceConflicts.length > 0
+                        }
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '10px 15px',
+                            border: '1px solid #dce2ed',
+                            borderRadius: '8px',
+                            background: '#ffffff',
+                            color: '#34405a',
+                            cursor: 'pointer',
+                            opacity: isStartingFresh ? 0.6 : 1
+                        }}
+                    >
+                        <RotateCcw size={16} />
+                        {isStartingFresh ? 'Starting...' : 'Start Fresh'}
+                    </button>
                 </header>
 
                 <section className="workspace-content">
+
+                    {workspaceConflicts.length > 0 && (
+                        <section className="workspace-panel">
+                            <h2>Synchronization Conflict</h2>
+
+                            <p>
+                                The same information was changed on another device.
+                                Choose which version you want to keep.
+                            </p>
+
+                            {workspaceConflicts.map((conflict, index) => (
+                                <div key={`${conflict.field}-${conflict.sequenceNumber}-${index}`}>
+                                    <h3>
+                                        Conflicting field: {conflict.field}
+                                    </h3>
+
+                                    <p>
+                                        <strong>Other device's version:</strong>
+                                    </p>
+                                    <pre>
+                                        {String(conflict.serverValue)}
+                                    </pre>
+
+                                    <p>
+                                        <strong>Your version:</strong>
+                                    </p>
+                                    <pre>
+                                        {String(conflict.localValue)}
+                                    </pre>
+                                    <div className="conflict-actions">
+                                        <button
+                                            onClick={() =>
+                                                void resolveWorkspaceConflict(conflict, 'local')
+                                            }
+                                        >
+                                            Keep My Version
+                                        </button>
+
+                                        <button
+                                            onClick={() =>
+                                                void resolveWorkspaceConflict(conflict, 'remote')
+                                            }
+                                        >
+                                            Use Other Device's Version
+                                        </button>
+                                    </div>
+                                </div>
+                            ))}
+                        </section>
+                    )}
 
                     {activeTab === 'dashboard' && (
                         <>
@@ -574,6 +1297,756 @@ function WorkspacePage() {
                                     You are currently on Step {workflowStep}.
                                 </p>
                             </section>
+
+                            <section className="workspace-panel">
+                                <h3>Dashboard Builder</h3>
+
+                                <p>
+                                    Add components to customize your workspace.
+                                </p>
+
+                                <div className="dashboard-builder-actions">
+                                    <button
+                                        onClick={() => {
+                                            const id = crypto.randomUUID();
+
+                                            setWidgets(previous => [
+                                                ...previous,
+                                                {
+                                                    id,
+                                                    type: 'kpi',
+                                                    title: 'New KPI',
+                                                    label: 'New Metric',
+                                                    value: 0
+                                                }
+                                            ]);
+
+                                            setSelectedWidgetId(id);
+                                        }}
+                                    >
+                                        + Add KPI
+                                    </button>
+
+                                    <button
+                                        onClick={() => {
+                                            const id = crypto.randomUUID();
+
+                                            setWidgets(previous => [
+                                                ...previous,
+                                                {
+                                                    id,
+                                                    type: 'chart',
+                                                    title: 'New Chart',
+                                                    chartType: 'bar',
+                                                    data: [
+                                                        { label: 'January', value: 10 },
+                                                        { label: 'February', value: 20 },
+                                                        { label: 'March', value: 15 }
+                                                    ]
+                                                }
+                                            ]);
+
+                                            setSelectedWidgetId(id);
+                                        }}
+                                    >
+                                        + Add Chart
+                                    </button>
+
+                                    <button
+                                        onClick={() => {
+                                            const id = crypto.randomUUID();
+
+                                            setWidgets(previous => [
+                                                ...previous,
+                                                {
+                                                    id,
+                                                    type: 'table',
+                                                    title: 'New Table',
+                                                    columns: ['Task', 'Status'],
+                                                    rows: [
+                                                        {
+                                                            Task: 'Example Task',
+                                                            Status: 'Pending'
+                                                        }
+                                                    ]
+                                                }
+                                            ]);
+
+                                            setSelectedWidgetId(id);
+                                        }}
+                                    >
+                                        + Add Table
+                                    </button>
+
+                                    <button
+                                        onClick={() => {
+                                            const id = crypto.randomUUID();
+
+                                            setWidgets(previous => [
+                                                ...previous,
+                                                {
+                                                    id,
+                                                    type: 'text',
+                                                    title: 'New Text',
+                                                    content: 'Write something here...'
+                                                }
+                                            ]);
+
+                                            setSelectedWidgetId(id);
+                                        }}
+                                    >
+                                        + Add Text
+                                    </button>
+                                </div>
+                            </section>
+
+                            <section className="workspace-panel">
+                                <h3>My Dashboard Components</h3>
+
+                                {widgets.length === 0 ? (
+                                    <p>
+                                        No components yet. Use the buttons above
+                                        to build your dashboard.
+                                    </p>
+                                ) : (
+                                    <div className="dashboard-widgets">
+                                        {widgets.map(widget => (
+                                            <article
+                                                key={widget.id}
+                                                className={`dashboard-widget ${
+                                                    selectedWidgetId === widget.id
+                                                        ? 'selected'
+                                                        : ''
+                                                }`}
+                                                onClick={() =>
+                                                    setSelectedWidgetId(widget.id)
+                                                }
+                                            >
+                                                <h4>{widget.title}</h4>
+
+                                                {widget.type === 'kpi' && (
+                                                    <>
+                                                        <p>{widget.label}</p>
+                                                        <strong>{widget.value}</strong>
+                                                    </>
+                                                )}
+
+                                                {widget.type === 'chart' && (
+                                                    <div>
+                                                        <p>
+                                                            Chart Type: {widget.chartType}
+                                                        </p>
+
+                                                        {widget.data.map(item => (
+                                                            <p key={item.label}>
+                                                                {item.label}: {item.value}
+                                                            </p>
+                                                        ))}
+                                                    </div>
+                                                )}
+
+                                                {widget.type === 'table' && (
+                                                    <table>
+                                                        <thead>
+                                                            <tr>
+                                                                {widget.columns.map(column => (
+                                                                    <th key={column}>
+                                                                        {column}
+                                                                    </th>
+                                                                ))}
+                                                            </tr>
+                                                        </thead>
+
+                                                        <tbody>
+                                                            {widget.rows.map((row, index) => (
+                                                                <tr key={index}>
+                                                                    {widget.columns.map(column => (
+                                                                        <td key={column}>
+                                                                            {row[column]}
+                                                                        </td>
+                                                                    ))}
+                                                                </tr>
+                                                            ))}
+                                                        </tbody>
+                                                    </table>
+                                                )}
+
+                                                {widget.type === 'text' && (
+                                                    <p>{widget.content}</p>
+                                                )}
+
+                                                <small>
+                                                    Click to select this component
+                                                </small>
+                                            </article>
+                                        ))}
+                                    </div>
+                                )}
+                            </section>
+
+                            {widgets
+                                .filter(widget => widget.id === selectedWidgetId)
+                                .map(widget => (
+                                    <section
+                                        key={widget.id}
+                                        className="workspace-panel"
+                                    >
+                                        <h3>Edit Component</h3>
+
+                                        <label>Component Title</label>
+                                        <input
+                                            type="text"
+                                            value={widget.title}
+                                            onChange={event => {
+                                                setWidgets(previous =>
+                                                    previous.map(item =>
+                                                        item.id === widget.id
+                                                            ? {
+                                                                ...item,
+                                                                title: event.target.value
+                                                            }
+                                                            : item
+                                                    )
+                                                );
+                                            }}
+                                        />
+
+                                        {widget.type === 'kpi' && (
+                                            <>
+                                                <label>Metric Label</label>
+                                                <input
+                                                    type="text"
+                                                    value={widget.label}
+                                                    onChange={event => {
+                                                        setWidgets(previous =>
+                                                            previous.map(item =>
+                                                                item.id === widget.id
+                                                                    ? {
+                                                                        ...item,
+                                                                        label: event.target.value
+                                                                    }
+                                                                    : item
+                                                            )
+                                                        );
+                                                    }}
+                                                />
+
+                                                <label>Metric Value</label>
+                                                <input
+                                                    type="number"
+                                                    value={widget.value}
+                                                    onChange={event => {
+                                                        const value = Number(event.target.value);
+
+                                                        setWidgets(previous =>
+                                                            previous.map(item =>
+                                                                item.id === widget.id
+                                                                    ? {
+                                                                        ...item,
+                                                                        value
+                                                                    }
+                                                                    : item
+                                                            )
+                                                        );
+                                                    }}
+                                                />
+                                            </>
+                                        )}
+
+                                        {widget.type === 'text' && (
+                                            <>
+                                                <label>Text Content</label>
+                                                <textarea
+                                                    value={widget.content}
+                                                    onChange={event => {
+                                                        setWidgets(previous =>
+                                                            previous.map(item =>
+                                                                item.id === widget.id
+                                                                    ? {
+                                                                        ...item,
+                                                                        content: event.target.value
+                                                                    }
+                                                                    : item
+                                                            )
+                                                        );
+                                                    }}
+                                                />
+                                            </>
+                                        )}
+
+                                        {widget.type === 'chart' && (
+                                            <>
+                                                <label>Chart Type</label>
+
+                                                <select
+                                                    value={widget.chartType}
+                                                    onChange={event => {
+                                                        const chartType = event.target.value as
+                                                            'bar' | 'line' | 'pie';
+
+                                                        setWidgets(previous =>
+                                                            previous.map(item =>
+                                                                item.id === widget.id &&
+                                                                item.type === 'chart'
+                                                                    ? { ...item, chartType }
+                                                                    : item
+                                                            )
+                                                        );
+                                                    }}
+                                                >
+                                                    <option value="bar">Bar</option>
+                                                    <option value="line">Line</option>
+                                                    <option value="pie">Pie</option>
+                                                </select>
+
+                                                <h4>Edit Chart Data</h4>
+
+                                                {widget.data.map((point, index) => (
+                                                    <div key={index}>
+                                                        <label>Label {index + 1}</label>
+
+                                                        <input
+                                                            type="text"
+                                                            value={point.label}
+                                                            onChange={event => {
+                                                                const label = event.target.value;
+
+                                                                setWidgets(previous =>
+                                                                    previous.map(item => {
+                                                                        if (
+                                                                            item.id !== widget.id ||
+                                                                            item.type !== 'chart'
+                                                                        ) {
+                                                                            return item;
+                                                                        }
+
+                                                                        const data = [...item.data];
+                                                                        data[index] = {
+                                                                            ...data[index],
+                                                                            label
+                                                                        };
+
+                                                                        return { ...item, data };
+                                                                    })
+                                                                );
+                                                            }}
+                                                        />
+
+                                                        <label>Value {index + 1}</label>
+
+                                                        <input
+                                                            type="number"
+                                                            value={point.value}
+                                                            onChange={event => {
+                                                                const value = Number(event.target.value);
+
+                                                                setWidgets(previous =>
+                                                                    previous.map(item => {
+                                                                        if (
+                                                                            item.id !== widget.id ||
+                                                                            item.type !== 'chart'
+                                                                        ) {
+                                                                            return item;
+                                                                        }
+
+                                                                        const data = [...item.data];
+                                                                        data[index] = {
+                                                                            ...data[index],
+                                                                            value
+                                                                        };
+
+                                                                        return { ...item, data };
+                                                                    })
+                                                                );
+                                                            }}
+                                                        />
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setWidgets(previous =>
+                                                                    previous.map(item =>
+                                                                        item.id === widget.id &&
+                                                                        item.type === 'chart'
+                                                                            ? {
+                                                                                ...item,
+                                                                                data: item.data.filter(
+                                                                                    (_, i) => i !== index
+                                                                                )
+                                                                            }
+                                                                            : item
+                                                                    )
+                                                                );
+                                                            }}
+                                                        >
+                                                            Delete Data Point
+                                                        </button>
+                                                    </div>
+                                                ))}
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setWidgets(previous =>
+                                                            previous.map(item =>
+                                                                item.id === widget.id &&
+                                                                item.type === 'chart'
+                                                                    ? {
+                                                                        ...item,
+                                                                        data: [
+                                                                            ...item.data,
+                                                                            {
+                                                                                label: `Item ${item.data.length + 1}`,
+                                                                                value: 0
+                                                                            }
+                                                                        ]
+                                                                    }
+                                                                    : item
+                                                            )
+                                                        );
+                                                    }}
+                                                >
+                                                    + Add Data Point
+                                                </button>
+                                            </>
+                                        )}
+
+                                        {widget.type === 'table' && (
+                                            <>
+                                                <h4>Edit Table Data</h4>
+
+                                                {widget.rows.map((row, rowIndex) => (
+                                                    <div key={rowIndex}>
+                                                        <strong>Row {rowIndex + 1}</strong>
+
+                                                        {widget.columns.map(column => (
+                                                            <div key={column}>
+                                                                <label>{column}</label>
+
+                                                                <input
+                                                                    type="text"
+                                                                    value={row[column] ?? ''}
+                                                                    onChange={event => {
+                                                                        const value = event.target.value;
+
+                                                                        setWidgets(previous =>
+                                                                            previous.map(item => {
+                                                                                if (
+                                                                                    item.id !== widget.id ||
+                                                                                    item.type !== 'table'
+                                                                                ) {
+                                                                                    return item;
+                                                                                }
+
+                                                                                const rows = [...item.rows];
+
+                                                                                rows[rowIndex] = {
+                                                                                    ...rows[rowIndex],
+                                                                                    [column]: value
+                                                                                };
+
+                                                                                return {
+                                                                                    ...item,
+                                                                                    rows
+                                                                                };
+                                                                            })
+                                                                        );
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                        ))}
+
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setWidgets(previous =>
+                                                                    previous.map(item =>
+                                                                        item.id === widget.id &&
+                                                                        item.type === 'table'
+                                                                            ? {
+                                                                                ...item,
+                                                                                rows: item.rows.filter(
+                                                                                    (_, index) =>
+                                                                                        index !== rowIndex
+                                                                                )
+                                                                            }
+                                                                            : item
+                                                                    )
+                                                                );
+                                                            }}
+                                                        >
+                                                            Delete Row
+                                                        </button>
+                                                    </div>
+                                                ))}
+
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setWidgets(previous =>
+                                                            previous.map(item => {
+                                                                if (
+                                                                    item.id !== widget.id ||
+                                                                    item.type !== 'table'
+                                                                ) {
+                                                                    return item;
+                                                                }
+
+                                                                const newRow: Record<string, string> = {};
+
+                                                                item.columns.forEach(column => {
+                                                                    newRow[column] = '';
+                                                                });
+
+                                                                return {
+                                                                    ...item,
+                                                                    rows: [...item.rows, newRow]
+                                                                };
+                                                            })
+                                                        );
+                                                    }}
+                                                >
+                                                    + Add Row
+                                                </button>
+                                            </>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setWidgets(previous =>
+                                                    previous.filter(
+                                                        item => item.id !== widget.id
+                                                    )
+                                                );
+
+                                                setSelectedWidgetId(null);
+                                            }}
+                                        >
+                                            Delete Component
+                                        </button>
+                                    </section>
+                                ))}
+
+                            <section className="workspace-panel">
+                                <h3>Temporary Calculations</h3>
+
+                                <p>
+                                    Save calculations and resume them across devices.
+                                </p>
+
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const id = crypto.randomUUID();
+
+                                        setCalculations(previous => [
+                                            ...previous,
+                                            {
+                                                id,
+                                                label: 'New Calculation',
+                                                expression: '',
+                                                result: null,
+                                                status: 'draft'
+                                            }
+                                        ]);
+                                    }}
+                                >
+                                    + New Calculation
+                                </button>
+
+                                {calculations.map(calculation => (
+                                    <div key={calculation.id}>
+                                        <label>Calculation Name</label>
+
+                                        <input
+                                            type="text"
+                                            value={calculation.label}
+                                            onChange={event => {
+                                                const label = event.target.value;
+
+                                                setCalculations(previous =>
+                                                    previous.map(item =>
+                                                        item.id === calculation.id
+                                                            ? { ...item, label }
+                                                            : item
+                                                    )
+                                                );
+                                            }}
+                                        />
+
+                                        <label>Expression</label>
+
+                                        <input
+                                            type="text"
+                                            placeholder="Example: 100 + 200 * 2"
+                                            value={calculation.expression}
+                                            onChange={event => {
+                                                const expression = event.target.value;
+
+                                                setCalculations(previous =>
+                                                    previous.map(item =>
+                                                        item.id === calculation.id
+                                                            ? {
+                                                                ...item,
+                                                                expression,
+                                                                result: null,
+                                                                status: 'draft'
+                                                            }
+                                                            : item
+                                                    )
+                                                );
+                                            }}
+                                        />
+
+                                        <p>
+                                            Status: {calculation.status}
+                                        </p>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                try {
+                                                    const result = evaluateCalculation(calculation.expression);
+
+                                                    setCalculations(previous =>
+                                                        previous.map(item =>
+                                                            item.id === calculation.id
+                                                                ? { ...item, result, status: 'calculated' }
+                                                                : item
+                                                        )
+                                                    );
+
+                                                    setCalculationErrors(previous => {
+                                                        const updated = { ...previous };
+                                                        delete updated[calculation.id];
+                                                        return updated;
+                                                    });
+                                                } catch (error) {
+                                                    setCalculationErrors(previous => ({
+                                                        ...previous,
+                                                        [calculation.id]: error instanceof Error
+                                                            ? error.message
+                                                            : 'Invalid calculation.'
+                                                    }));
+                                                }
+                                            }}
+                                        >
+                                            Calculate
+                                        </button>
+
+                                        {calculationErrors[calculation.id] && (
+                                            <p style={{ color: 'red' }}>
+                                                {calculationErrors[calculation.id]}
+                                            </p>
+                                        )}
+
+                                        {calculation.result !== null && (
+                                            <p>
+                                                Result: {calculation.result}
+                                            </p>
+                                        )}
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setCalculations(previous =>
+                                                    previous.filter(
+                                                        item => item.id !== calculation.id
+                                                    )
+                                                );
+                                            }}
+                                        >
+                                            Delete Calculation
+                                        </button>
+                                    </div>
+                                ))}
+                            </section>
+
+                            <section className="workspace-panel">
+                                <h3>Unfinished Workflow</h3>
+                                <p>Your progress is saved as you work.</p>
+
+                                <label>Task Name</label>
+                                <input
+                                    type="text"
+                                    placeholder="Enter task name"
+                                    value={workflowDraft.formData.taskName ?? ''}
+                                    onChange={event => {
+                                        setWorkflowDraft(previous => ({
+                                            ...previous,
+                                            formData: {
+                                                ...previous.formData,
+                                                taskName: event.target.value
+                                            }
+                                        }));
+                                    }}
+                                />
+
+                                <label>Assigned To</label>
+                                <input
+                                    type="text"
+                                    placeholder="Enter assigned person"
+                                    value={workflowDraft.formData.assignedTo ?? ''}
+                                    onChange={event => {
+                                        setWorkflowDraft(previous => ({
+                                            ...previous,
+                                            formData: {
+                                                ...previous.formData,
+                                                assignedTo: event.target.value
+                                            }
+                                        }));
+                                    }}
+                                />
+
+                                <label>Task Description</label>
+                                <textarea
+                                    placeholder="Describe the task..."
+                                    value={workflowDraft.formData.description ?? ''}
+                                    onChange={event => {
+                                        setWorkflowDraft(previous => ({
+                                            ...previous,
+                                            formData: {
+                                                ...previous.formData,
+                                                description: event.target.value
+                                            }
+                                        }));
+                                    }}
+                                />
+
+                                <div className="workflow-checklist">
+                                    <h4>Task Progress</h4>
+
+                                    {[
+                                        'Collect requirements',
+                                        'Prepare the work',
+                                        'Review the result',
+                                        'Complete the task'
+                                    ].map(action => (
+                                        <label key={action}>
+                                            <input
+                                                type="checkbox"
+                                                checked={workflowDraft.completedActions.includes(action)}
+                                                onChange={event => {
+                                                    setWorkflowDraft(previous => ({
+                                                        ...previous,
+                                                        completedActions: event.target.checked
+                                                            ? [...previous.completedActions, action]
+                                                            : previous.completedActions.filter(
+                                                                item => item !== action
+                                                            )
+                                                    }));
+                                                }}
+                                            />
+                                            {action}
+                                        </label>
+                                    ))}
+
+                                    <p>
+                                        Completed: {workflowDraft.completedActions.length} / 4
+                                    </p>
+                                </div>
+                            </section>
                         </>
                     )}
 
@@ -611,6 +2084,7 @@ function WorkspacePage() {
                             </div>
 
                             <textarea
+                                id="workspace-notes"
                                 className="workspace-notes"
                                 value={unsavedText}
                                 onChange={(event) =>

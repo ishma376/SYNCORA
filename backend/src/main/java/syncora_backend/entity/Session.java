@@ -57,6 +57,11 @@ public class Session {
         updatedAt = LocalDateTime.now();
     }
 
+    // Mark this workspace as recently active.
+    public void touch() {
+        updatedAt = LocalDateTime.now();
+    }
+
     public UUID getSessionId() {
         return sessionId;
     }

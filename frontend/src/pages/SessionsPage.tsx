@@ -16,10 +16,26 @@ import {
 } from '../services/sessionService';
 
 import {
-    createInitialWorkspaceSnapshot
+    createInitialWorkspaceSnapshot,
+    restoreWorkspaceSessionWithSequence
 } from '../services/workspaceRecoveryApi';
 
 import { useAuthStore } from '../store/authStore';
+
+function formatActivityTime(dateString?: string) {
+    if (!dateString) {
+        return 'Activity time unavailable';
+    }
+
+    return new Date(dateString).toLocaleString();
+}
+
+interface RecoveryPreview {
+    activeTab: string;
+    workflowStep: number;
+    unsavedText: string;
+    lastDeviceId: string | null;
+}
 
 function SessionsPage() {
     const navigate = useNavigate();
@@ -33,6 +49,45 @@ function SessionsPage() {
     const [loading, setLoading] = useState(true);
     const [creating, setCreating] = useState(false);
     const [error, setError] = useState('');
+    const [latestRecovery, setLatestRecovery] =
+        useState<RecoveryPreview | null>(null);
+
+    const [recoveryLoading, setRecoveryLoading] = useState(false);
+
+    async function loadLatestRecovery(
+        sessionList: WorkspaceSession[]
+    ) {
+        if (!token || sessionList.length === 0) {
+            setLatestRecovery(null);
+            return;
+        }
+
+        try {
+            setRecoveryLoading(true);
+
+            // The backend returns sessions in recent-activity order.
+            const latestSession = sessionList[0];
+
+            const result = await restoreWorkspaceSessionWithSequence(
+                token,
+                latestSession.sessionId
+            );
+
+            setLatestRecovery({
+                activeTab: result.workspace.activeTab,
+                workflowStep: result.workspace.workflowStep,
+                unsavedText: result.workspace.unsavedText,
+                lastDeviceId: result.lastDeviceId
+            });
+
+        } catch (err) {
+            console.error('Could not load recovery preview:', err);
+            setLatestRecovery(null);
+
+        } finally {
+            setRecoveryLoading(false);
+        }
+    }
 
     async function loadSessions() {
         if (!token) return;
@@ -43,6 +98,7 @@ function SessionsPage() {
 
             const result = await getWorkspaceSessions(token);
             setSessions(result);
+            await loadLatestRecovery(result);
         } catch (err) {
             setError(
                 err instanceof Error
@@ -296,6 +352,95 @@ function SessionsPage() {
                     </p>
                 )}
 
+                {sessions.length > 0 && (
+                    <section style={{
+                        padding: '25px',
+                        marginBottom: '25px',
+                        background: '#ffffff',
+                        border: '1px solid #dce5f7',
+                        borderRadius: '14px'
+                    }}>
+                        <h2 style={{
+                            marginTop: 0,
+                            color: '#172033',
+                            fontSize: '20px'
+                        }}>
+                            Continue where you left off
+                        </h2>
+
+                        {recoveryLoading ? (
+                            <p style={{ color: '#778197' }}>
+                                Recovering your latest workspace...
+                            </p>
+                        ) : latestRecovery ? (
+                            <>
+                                <h3 style={{ color: '#34405a' }}>
+                                    {sessions[0].sessionName}
+                                </h3>
+
+                                <p style={{ color: '#778197' }}>
+                                    Last active: {formatActivityTime(sessions[0].updatedAt)}
+                                </p>
+
+                                <p style={{ color: '#34405a' }}>
+                                    Active tab: {latestRecovery.activeTab}
+                                </p>
+
+                                <p style={{ color: '#34405a' }}>
+                                    Workflow step: {latestRecovery.workflowStep}
+                                </p>
+
+                                <p style={{ color: '#34405a' }}>
+                                    Last event device: {
+                                        latestRecovery.lastDeviceId
+                                            ? latestRecovery.lastDeviceId.substring(0, 8) + '...'
+                                            : 'Not available'
+                                    }
+                                </p>
+
+                                <p style={{ color: '#778197' }}>
+                                    Unsaved note preview:
+                                </p>
+
+                                <div style={{
+                                    padding: '12px',
+                                    background: '#f5f7fb',
+                                    borderRadius: '8px',
+                                    color: '#34405a',
+                                    whiteSpace: 'pre-wrap',
+                                    overflowWrap: 'anywhere'
+                                }}>
+                                    {latestRecovery.unsavedText
+                                        ? latestRecovery.unsavedText.substring(0, 180)
+                                        : 'No unsaved notes.'}
+                                </div>
+
+                                <button
+                                    onClick={() =>
+                                        navigate(`/workspace/${sessions[0].sessionId}`)
+                                    }
+                                    style={{
+                                        marginTop: '18px',
+                                        padding: '12px 20px',
+                                        border: 'none',
+                                        borderRadius: '8px',
+                                        background: '#243b70',
+                                        color: '#ffffff',
+                                        fontWeight: 600,
+                                        cursor: 'pointer'
+                                    }}
+                                >
+                                    Resume workspace
+                                </button>
+                            </>
+                        ) : (
+                            <p style={{ color: '#778197' }}>
+                                Recovery preview is currently unavailable.
+                            </p>
+                        )}
+                    </section>
+                )}
+
                 {loading ? (
                     <p style={{ color: '#778197' }}>
                         Loading your workspaces...
@@ -358,10 +503,8 @@ function SessionsPage() {
                                     fontSize: '12px'
                                 }}>
                                     <Clock size={14} />
-                                    Created:{' '}
-                                    {new Date(
-                                        session.createdAt
-                                    ).toLocaleString()}
+                                    Last active:{' '}
+                                    {formatActivityTime(session.updatedAt)}
                                 </p>
 
                                 <button
