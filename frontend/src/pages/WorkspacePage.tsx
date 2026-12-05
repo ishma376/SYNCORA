@@ -37,6 +37,10 @@ import {
     saveWorkspaceRecoverySnapshot,
     getWorkspaceRecoverySnapshot
 } from '../services/localWorkspaceRecoveryService';
+import {
+    saveWorkspaceConflicts,
+    getWorkspaceConflicts
+} from '../services/workspaceConflictRecoveryService';
 import { evaluateCalculation } from '../services/calculationService';
 import './WorkspacePage.css';
 
@@ -126,6 +130,7 @@ function WorkspacePage() {
 
     const [workspaceConflicts, setWorkspaceConflicts] =
         useState<WorkspaceConflict[]>([]);
+    const [conflictsRestored, setConflictsRestored] = useState(false);
     const hasUnresolvedConflictsRef = useRef(false);
 
     const lastSequenceNumberRef = useRef(0);
@@ -195,6 +200,15 @@ function WorkspacePage() {
                         const localState: SyncWorkspaceState = {
                             ...currentWorkspaceStateRef.current
                         };
+
+                        console.log('CONFLICT DETECTION DEBUG:', {
+                            currentDeviceId: deviceId,
+                            incomingDeviceId: nextEvent.deviceId,
+                            sequenceNumber: nextEvent.sequenceNumber,
+                            baselineText: sharedBaselineState.current.unsavedText,
+                            localText: localState.unsavedText,
+                            remoteText: remoteState.unsavedText
+                        });
 
                         const result = detectWorkspaceConflicts(
                             sharedBaselineState.current,
@@ -271,16 +285,20 @@ function WorkspacePage() {
                         );
                     }
                 }
+                lastSequenceNumberRef.current = nextSequence;
+
+                incomingEventsBufferRef.current.delete(nextSequence);
+
             } catch (error) {
                 console.error(
                     'Could not apply workspace event:',
                     error
                 );
+
+                // Keep the failed event in the buffer.
+                // Do not advance the sequence number.
+                break;
             }
-
-            lastSequenceNumberRef.current = nextSequence;
-
-            incomingEventsBufferRef.current.delete(nextSequence);
         }
     };
 
@@ -442,6 +460,54 @@ function WorkspacePage() {
     }, [token, userId, deviceId]);
 
     useEffect(() => {
+        if (!sessionId || !deviceId) return;
+
+        let cancelled = false;
+
+        const restoreConflicts = async () => {
+            try {
+                const savedConflicts =
+                    await getWorkspaceConflicts(sessionId, deviceId);
+
+                if (!cancelled && savedConflicts.length > 0) {
+                    setWorkspaceConflicts(
+                        savedConflicts as typeof workspaceConflicts
+                    );
+
+                    hasUnresolvedConflictsRef.current = true;
+
+                    console.log('Unresolved workspace conflicts restored.');
+                }
+            } catch (error) {
+                console.error('Could not restore workspace conflicts:', error);
+            } finally {
+                if (!cancelled) {
+                    setConflictsRestored(true);
+                }
+            }
+        };
+
+        setConflictsRestored(false);
+        void restoreConflicts();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [sessionId, deviceId]);
+
+    useEffect(() => {
+        if (!sessionId || !deviceId || !conflictsRestored) return;
+
+        saveWorkspaceConflicts(
+            sessionId,
+            deviceId,
+            workspaceConflicts
+        ).catch(error => {
+            console.error('Could not save workspace conflicts:', error);
+        });
+    }, [sessionId, deviceId, conflictsRestored, workspaceConflicts]);
+
+    useEffect(() => {
         if (!sessionId || !deviceId || isRestoring) {
             return;
         }
@@ -560,6 +626,7 @@ function WorkspacePage() {
 
             onConnect: async () => {
                 const recoveryStartSequence = lastSequenceNumberRef.current;
+
                 console.log(
                     'Recovery starting sequence:',
                     recoveryStartSequence
@@ -577,6 +644,7 @@ function WorkspacePage() {
                     (message) => {
                         try {
                             const event = JSON.parse(message.body);
+
                             processIncomingWorkspaceEvent({
                                 eventId: event.eventId,
                                 deviceId: event.deviceId,
@@ -593,9 +661,8 @@ function WorkspacePage() {
                     }
                 );
 
-                // Send locally queued events after connecting.
+                // Download events missed while this device was disconnected.
                 try {
-                    // First download events missed while this device was disconnected.
                     const missingEvents = await fetchMissingWorkspaceEvents(
                         token!,
                         sessionId!,
@@ -612,18 +679,16 @@ function WorkspacePage() {
                         processIncomingWorkspaceEvent(event);
                     }
 
-                    // Then replay this device's locally saved offline events.
+                    // Replay locally saved offline events.
                     if (hasUnresolvedConflictsRef.current) {
-                        console.warn('Pending events are paused until conflicts are resolved.');
+                        console.warn(
+                            'Pending events are paused until conflicts are resolved.'
+                        );
                     } else {
                         await replayPendingEvents(client);
                     }
-
                 } catch (error) {
-                    console.error(
-                        'Missed-event recovery failed:',
-                        error
-                    );
+                    console.error('Missed-event recovery failed:', error);
                 }
             },
 

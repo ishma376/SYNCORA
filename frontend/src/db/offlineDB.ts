@@ -22,12 +22,26 @@ export interface WorkspaceRecoverySnapshot {
     updatedAt: string;
 }
 
+// Stores unresolved workspace conflicts for local recovery.
+export interface WorkspaceConflictSnapshot {
+    id?: number;
+    sessionId: string;
+    deviceId: string;
+    conflictsData: string;
+    updatedAt: string;
+}
+
 // Local IndexedDB database for SYNCORA.
 class SyncoraOfflineDB extends Dexie {
     pendingEvents!: Table<PendingEvent, number>;
 
     workspaceRecoverySnapshots!: Table<
         WorkspaceRecoverySnapshot,
+        number
+    >;
+
+    workspaceConflictSnapshots!: Table<
+        WorkspaceConflictSnapshot,
         number
     >;
 
@@ -41,6 +55,14 @@ class SyncoraOfflineDB extends Dexie {
         this.version(2).stores({
             pendingEvents: '++id, sessionId, createdAt',
             workspaceRecoverySnapshots:
+                '++id, sessionId, deviceId, [sessionId+deviceId]'
+        });
+
+        this.version(3).stores({
+            pendingEvents: '++id, sessionId, createdAt',
+            workspaceRecoverySnapshots:
+                '++id, sessionId, deviceId, [sessionId+deviceId]',
+            workspaceConflictSnapshots:
                 '++id, sessionId, deviceId, [sessionId+deviceId]'
         });
     }

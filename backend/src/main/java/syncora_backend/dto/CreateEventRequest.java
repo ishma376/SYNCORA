@@ -14,6 +14,8 @@ public class CreateEventRequest {
     @NotNull(message = "Device ID is required")
     private UUID deviceId;
 
+    private UUID clientEventId;
+
     @NotBlank(message = "Event type is required")
     @Size(max = 100, message = "Event type cannot exceed 100 characters")
     private String eventType;
@@ -54,5 +56,13 @@ public class CreateEventRequest {
 
     public void setEventData(String eventData) {
         this.eventData = eventData;
+    }
+
+    public UUID getClientEventId() {
+        return clientEventId;
+    }
+
+    public void setClientEventId(UUID clientEventId) {
+        this.clientEventId = clientEventId;
     }
 }

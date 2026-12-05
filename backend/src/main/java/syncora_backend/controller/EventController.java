@@ -39,7 +39,8 @@ public class EventController {
                     request.getSessionId(),
                     request.getDeviceId(),
                     request.getEventType(),
-                    request.getEventData()
+                    request.getEventData(),
+                    request.getClientEventId()
             );
 
             return ResponseEntity
