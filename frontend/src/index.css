@@ -1,39 +1,103 @@
+/* =====================================================
+   SYNCORA — GLOBAL DESIGN SYSTEM
+   Palette:  #23003F  deep purple   (brand / text)
+             #F94500  orange        (action / accent)
+             #BCACCE  light purple  (surfaces / secondary)
+             #FFFDB4  light yellow  (canvas / highlight)
+   ===================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=DM+Sans:wght@400;500;600;700&display=swap');
 
 :root {
-  font-family: Arial, Helvetica, sans-serif;
-  color: #252943;
-  background: #f5f6fc;
+  --purple: #23003f;
+  --purple-2: #36115a;
+  --purple-3: #4d2a76;
+  --orange: #f94500;
+  --orange-dark: #b93200;
+  --lilac: #bcacce;
+  --lilac-dark: #8d7aa3;
+  --lilac-soft: #e4dcee;
+  --yellow: #fffdb4;
+  --yellow-dark: #d9d47a;
+  --cream: #fffef0;
+  --white: #ffffff;
+
+  --ink: #23003f;
+  --ink-soft: #5d4a73;
+  --line: rgba(35, 0, 63, 0.14);
+
+  --font-display: 'Bricolage Grotesque', 'Arial Black', Arial, sans-serif;
+  --font-body: 'DM Sans', Arial, Helvetica, sans-serif;
+
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+
+  --shadow-soft: 0 2px 4px rgba(35, 0, 63, 0.05), 0 12px 28px rgba(35, 0, 63, 0.1);
+  --shadow-lift: 0 4px 8px rgba(35, 0, 63, 0.08), 0 24px 48px rgba(35, 0, 63, 0.18);
+
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--yellow);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
-html,
-body {
+html { scroll-behavior: smooth; }
+
+html, body {
   margin: 0;
   padding: 0;
   min-width: 320px;
   min-height: 100%;
 }
 
-body {
-  min-height: 100vh;
-}
+body { min-height: 100vh; background: var(--yellow); }
 
-#root {
-  width: 100%;
-  min-height: 100vh;
-  margin: 0;
-  padding: 0;
-  text-align: left;
-}
+#root { width: 100%; min-height: 100vh; margin: 0; padding: 0; text-align: left; }
 
-button,
-input {
-  font-family: inherit;
+button, input, textarea, select { font-family: inherit; }
+
+::selection { background: var(--orange); color: var(--yellow); }
+
+/* ---------- Shared 3D buttons ---------- */
+.sy-btn {
+  --btn-bg: var(--orange);
+  --btn-edge: var(--orange-dark);
+  --btn-fg: var(--yellow);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 13px 22px;
+  border: none;
+  border-radius: 14px;
+  background: var(--btn-bg);
+  color: var(--btn-fg);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  box-shadow: 0 5px 0 var(--btn-edge), 0 12px 22px rgba(35, 0, 63, 0.18);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+.sy-btn:hover { transform: translateY(-2px); box-shadow: 0 7px 0 var(--btn-edge), 0 16px 26px rgba(35, 0, 63, 0.22); }
+.sy-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--btn-edge), 0 4px 8px rgba(35, 0, 63, 0.2); }
+.sy-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; box-shadow: 0 3px 0 var(--btn-edge); }
+.sy-btn--purple { --btn-bg: var(--purple); --btn-edge: #0f0020; --btn-fg: var(--yellow); }
+.sy-btn--yellow { --btn-bg: var(--yellow); --btn-edge: var(--yellow-dark); --btn-fg: var(--purple); }
+.sy-btn--lilac  { --btn-bg: var(--lilac); --btn-edge: var(--lilac-dark); --btn-fg: var(--purple); }
+.sy-btn--white  { --btn-bg: #fff; --btn-edge: var(--lilac); --btn-fg: var(--purple); }
+.sy-btn--sm { padding: 9px 15px; font-size: 13px; border-radius: 11px; box-shadow: 0 4px 0 var(--btn-edge), 0 8px 14px rgba(35, 0, 63, 0.14); }
+.sy-btn--lg { padding: 17px 30px; font-size: 16px; border-radius: 16px; }
+.sy-btn--block { width: 100%; }
+
+.sy-focus:focus-visible, .sy-btn:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

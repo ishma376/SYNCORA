@@ -1,0 +1,30 @@
+
+.sy-logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 20px;
+    letter-spacing: 1.5px;
+}
+
+.sy-logo-badge {
+    width: 38px;
+    height: 38px;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--orange);
+    color: var(--yellow);
+    box-shadow: 0 4px 0 var(--orange-dark),
+                0 8px 14px rgba(249, 69, 0, 0.3);
+}
+
+.sy-logo--dark {
+    color: var(--purple);
+}
+
+.sy-logo--light {
+    color: var(--yellow);
+}

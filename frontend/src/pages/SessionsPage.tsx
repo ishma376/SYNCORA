@@ -6,7 +6,10 @@ import {
     FolderOpen,
     Clock,
     LogOut,
-    RefreshCw
+    RefreshCw,
+    ArrowRight,
+    CirclePlay,
+    Layers
 } from 'lucide-react';
 
 import {
@@ -21,6 +24,9 @@ import {
 } from '../services/workspaceRecoveryApi';
 
 import { useAuthStore } from '../store/authStore';
+import { Asterisk, BrandLogo } from '../components/BrandMark';
+
+import './SessionsPage.css';
 
 function formatActivityTime(dateString?: string) {
     if (!dateString) {
@@ -160,372 +166,194 @@ function SessionsPage() {
         navigate('/');
     }
 
-    return (
-        <div style={{
-            minHeight: '100vh',
-            background: '#f5f7fb',
-            fontFamily: 'inherit'
-        }}>
-            <header style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '20px 7%',
-                background: '#ffffff',
-                borderBottom: '1px solid #e5e9f1'
-            }}>
-                <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '10px',
-                    fontWeight: 800,
-                    fontSize: '20px',
-                    color: '#172033'
-                }}>
-                    <div style={{
-                        width: '36px',
-                        height: '36px',
-                        display: 'grid',
-                        placeItems: 'center',
-                        borderRadius: '10px',
-                        background: '#243b70',
-                        color: '#ffffff'
-                    }}>
-                        S
-                    </div>
-                    SYNCORA
-                </div>
+    const cardThemes = ['purple', 'orange', 'lilac', 'yellow'];
 
-                <button
-                    onClick={handleLogout}
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '10px 15px',
-                        border: '1px solid #dce2ed',
-                        borderRadius: '8px',
-                        background: '#ffffff',
-                        color: '#34405a',
-                        cursor: 'pointer'
-                    }}
-                >
-                    <LogOut size={16} />
-                    Log out
-                </button>
+    return (
+        <div className="sessions-page">
+            <header className="sessions-header">
+                <BrandLogo tone="light" />
+
+                <div className="sessions-user">
+                    <span className="sessions-avatar">
+                        {email?.charAt(0).toUpperCase() || 'U'}
+                    </span>
+                    <span className="sessions-email">{email}</span>
+                    <button
+                        className="sy-btn sy-btn--yellow sy-btn--sm"
+                        onClick={handleLogout}
+                    >
+                        <LogOut size={15} />
+                        Log out
+                    </button>
+                </div>
             </header>
 
-            <main style={{
-                maxWidth: '1050px',
-                margin: '0 auto',
-                padding: '55px 25px'
-            }}>
-                <div style={{ marginBottom: '35px' }}>
-                    <p style={{
-                        color: '#5576c5',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        letterSpacing: '1px'
-                    }}>
-                        YOUR WORKSPACE
+            <main className="sessions-main">
+                {/* ---------- Welcome banner ---------- */}
+                <section className="sessions-hero">
+                    <Asterisk className="sessions-hero-star" size={150} />
+                    <p className="sessions-eyebrow">YOUR WORKSPACE</p>
+                    <h1>Welcome back!</h1>
+                    <p className="sessions-hero-sub">
+                        Resume a workspace or start a brand new one.
                     </p>
-
-                    <h1 style={{
-                        color: '#172033',
-                        fontSize: '32px',
-                        margin: '8px 0'
-                    }}>
-                        Welcome back!
-                    </h1>
-
-                    <p style={{ color: '#778197' }}>
-                        {email}
-                    </p>
-                </div>
-
-                <section style={{
-                    padding: '25px',
-                    background: '#ffffff',
-                    border: '1px solid #e5e9f1',
-                    borderRadius: '14px',
-                    marginBottom: '35px'
-                }}>
-                    <h2 style={{
-                        marginTop: 0,
-                        color: '#172033',
-                        fontSize: '19px'
-                    }}>
-                        Create a new workspace
-                    </h2>
-
-                    <form
-                        onSubmit={handleCreateSession}
-                        style={{
-                            display: 'flex',
-                            gap: '12px',
-                            flexWrap: 'wrap'
-                        }}
-                    >
-                        <input
-                            type="text"
-                            placeholder="Enter workspace name"
-                            value={sessionName}
-                            onChange={(event) =>
-                                setSessionName(event.target.value)
-                            }
-                            maxLength={150}
-                            required
-                            style={{
-                                flex: '1',
-                                minWidth: '200px',
-                                padding: '13px',
-                                border: '1px solid #dce2ed',
-                                borderRadius: '8px',
-                                fontSize: '14px'
-                            }}
-                        />
-
-                        <button
-                            type="submit"
-                            disabled={creating}
-                            style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '8px',
-                                padding: '13px 20px',
-                                border: 'none',
-                                borderRadius: '8px',
-                                background: '#243b70',
-                                color: '#ffffff',
-                                cursor: 'pointer'
-                            }}
-                        >
-                            <Plus size={17} />
-                            {creating ? 'Creating...' : 'Create workspace'}
-                        </button>
-                    </form>
                 </section>
 
-                <div style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginBottom: '18px'
-                }}>
-                    <h2 style={{
-                        color: '#172033',
-                        fontSize: '20px'
-                    }}>
-                        Your workspaces
-                    </h2>
+                <div className="sessions-grid-top">
+                    {/* ---------- Create workspace ---------- */}
+                    <section className="sessions-card create-card">
+                        <div className="card-title-row">
+                            <span className="card-icon orange"><Plus size={20} /></span>
+                            <h2>Create a new workspace</h2>
+                        </div>
+
+                        <form
+                            className="create-form"
+                            onSubmit={handleCreateSession}
+                        >
+                            <input
+                                type="text"
+                                placeholder="Enter workspace name"
+                                value={sessionName}
+                                onChange={(event) =>
+                                    setSessionName(event.target.value)
+                                }
+                                maxLength={150}
+                                required
+                            />
+
+                            <button
+                                type="submit"
+                                className="sy-btn"
+                                disabled={creating}
+                            >
+                                <Plus size={17} />
+                                {creating ? 'Creating...' : 'Create workspace'}
+                            </button>
+                        </form>
+                    </section>
+
+                    {/* ---------- Resume ---------- */}
+                    {sessions.length > 0 && (
+                        <section className="sessions-card resume-card">
+                            <div className="card-title-row">
+                                <span className="card-icon yellow"><CirclePlay size={20} /></span>
+                                <h2>Continue where you left off</h2>
+                            </div>
+
+                            {recoveryLoading ? (
+                                <p className="muted">
+                                    Recovering your latest workspace...
+                                </p>
+                            ) : latestRecovery ? (
+                                <>
+                                    <h3 className="resume-name">
+                                        {sessions[0].sessionName}
+                                    </h3>
+
+                                    <p className="resume-time">
+                                        <Clock size={14} />
+                                        Last active: {formatActivityTime(sessions[0].updatedAt)}
+                                    </p>
+
+                                    <div className="resume-facts">
+                                        <div>
+                                            <span>Active tab</span>
+                                            <strong>{latestRecovery.activeTab}</strong>
+                                        </div>
+                                        <div>
+                                            <span>Workflow step</span>
+                                            <strong>{latestRecovery.workflowStep}</strong>
+                                        </div>
+                                        <div>
+                                            <span>Last device</span>
+                                            <strong>
+                                                {latestRecovery.lastDeviceId
+                                                    ? latestRecovery.lastDeviceId.substring(0, 8) + '...'
+                                                    : 'Not available'}
+                                            </strong>
+                                        </div>
+                                    </div>
+
+                                    <p className="resume-note-label">
+                                        Unsaved note preview
+                                    </p>
+
+                                    <div className="resume-note">
+                                        {latestRecovery.unsavedText
+                                            ? latestRecovery.unsavedText.substring(0, 180)
+                                            : 'No unsaved notes.'}
+                                    </div>
+
+                                    <button
+                                        className="sy-btn sy-btn--lg"
+                                        onClick={() =>
+                                            navigate(`/workspace/${sessions[0].sessionId}`)
+                                        }
+                                    >
+                                        Resume workspace <ArrowRight size={18} />
+                                    </button>
+                                </>
+                            ) : (
+                                <p className="muted">
+                                    Recovery preview is currently unavailable.
+                                </p>
+                            )}
+                        </section>
+                    )}
+                </div>
+
+                {/* ---------- List ---------- */}
+                <div className="list-heading">
+                    <h2><Layers size={22} /> Your workspaces</h2>
 
                     <button
+                        className="sy-btn sy-btn--white sy-btn--sm"
                         onClick={() => void loadSessions()}
                         disabled={loading}
                         title="Refresh workspaces"
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '7px',
-                            padding: '9px 12px',
-                            border: '1px solid #dce2ed',
-                            borderRadius: '8px',
-                            background: '#ffffff',
-                            cursor: 'pointer',
-                            color: '#34405a'
-                        }}
                     >
                         <RefreshCw size={15} />
                         Refresh
                     </button>
                 </div>
 
-                {error && (
-                    <p style={{
-                        padding: '12px',
-                        borderRadius: '8px',
-                        background: '#fff0f0',
-                        color: '#b42318'
-                    }}>
-                        {error}
-                    </p>
-                )}
-
-                {sessions.length > 0 && (
-                    <section style={{
-                        padding: '25px',
-                        marginBottom: '25px',
-                        background: '#ffffff',
-                        border: '1px solid #dce5f7',
-                        borderRadius: '14px'
-                    }}>
-                        <h2 style={{
-                            marginTop: 0,
-                            color: '#172033',
-                            fontSize: '20px'
-                        }}>
-                            Continue where you left off
-                        </h2>
-
-                        {recoveryLoading ? (
-                            <p style={{ color: '#778197' }}>
-                                Recovering your latest workspace...
-                            </p>
-                        ) : latestRecovery ? (
-                            <>
-                                <h3 style={{ color: '#34405a' }}>
-                                    {sessions[0].sessionName}
-                                </h3>
-
-                                <p style={{ color: '#778197' }}>
-                                    Last active: {formatActivityTime(sessions[0].updatedAt)}
-                                </p>
-
-                                <p style={{ color: '#34405a' }}>
-                                    Active tab: {latestRecovery.activeTab}
-                                </p>
-
-                                <p style={{ color: '#34405a' }}>
-                                    Workflow step: {latestRecovery.workflowStep}
-                                </p>
-
-                                <p style={{ color: '#34405a' }}>
-                                    Last event device: {
-                                        latestRecovery.lastDeviceId
-                                            ? latestRecovery.lastDeviceId.substring(0, 8) + '...'
-                                            : 'Not available'
-                                    }
-                                </p>
-
-                                <p style={{ color: '#778197' }}>
-                                    Unsaved note preview:
-                                </p>
-
-                                <div style={{
-                                    padding: '12px',
-                                    background: '#f5f7fb',
-                                    borderRadius: '8px',
-                                    color: '#34405a',
-                                    whiteSpace: 'pre-wrap',
-                                    overflowWrap: 'anywhere'
-                                }}>
-                                    {latestRecovery.unsavedText
-                                        ? latestRecovery.unsavedText.substring(0, 180)
-                                        : 'No unsaved notes.'}
-                                </div>
-
-                                <button
-                                    onClick={() =>
-                                        navigate(`/workspace/${sessions[0].sessionId}`)
-                                    }
-                                    style={{
-                                        marginTop: '18px',
-                                        padding: '12px 20px',
-                                        border: 'none',
-                                        borderRadius: '8px',
-                                        background: '#243b70',
-                                        color: '#ffffff',
-                                        fontWeight: 600,
-                                        cursor: 'pointer'
-                                    }}
-                                >
-                                    Resume workspace
-                                </button>
-                            </>
-                        ) : (
-                            <p style={{ color: '#778197' }}>
-                                Recovery preview is currently unavailable.
-                            </p>
-                        )}
-                    </section>
-                )}
+                {error && <p className="sessions-error">{error}</p>}
 
                 {loading ? (
-                    <p style={{ color: '#778197' }}>
-                        Loading your workspaces...
-                    </p>
+                    <p className="muted">Loading your workspaces...</p>
                 ) : sessions.length === 0 ? (
-                    <div style={{
-                        padding: '45px 20px',
-                        textAlign: 'center',
-                        background: '#ffffff',
-                        border: '1px dashed #ccd4e2',
-                        borderRadius: '14px'
-                    }}>
-                        <FolderOpen
-                            size={35}
-                            color="#8b9bb8"
-                        />
-
-                        <h3 style={{ color: '#34405a' }}>
-                            No workspaces yet
-                        </h3>
-
-                        <p style={{ color: '#778197' }}>
-                            Create your first workspace to get started.
-                        </p>
+                    <div className="sessions-empty">
+                        <FolderOpen size={38} />
+                        <h3>No workspaces yet</h3>
+                        <p>Create your first workspace to get started.</p>
                     </div>
                 ) : (
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns:
-                            'repeat(auto-fill, minmax(260px, 1fr))',
-                        gap: '18px'
-                    }}>
-                        {sessions.map((session) => (
+                    <div className="session-grid">
+                        {sessions.map((session, index) => (
                             <article
                                 key={session.sessionId}
-                                style={{
-                                    padding: '22px',
-                                    background: '#ffffff',
-                                    border: '1px solid #e5e9f1',
-                                    borderRadius: '12px'
-                                }}
+                                className={`session-card theme-${cardThemes[index % cardThemes.length]}`}
                             >
-                                <FolderOpen
-                                    size={25}
-                                    color="#5576c5"
-                                />
+                                <span className="session-folder">
+                                    <FolderOpen size={22} />
+                                </span>
 
-                                <h3 style={{
-                                    color: '#172033',
-                                    marginBottom: '8px'
-                                }}>
-                                    {session.sessionName}
-                                </h3>
+                                <h3>{session.sessionName}</h3>
 
-                                <p style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '7px',
-                                    color: '#778197',
-                                    fontSize: '12px'
-                                }}>
+                                <p className="session-time">
                                     <Clock size={14} />
                                     Last active:{' '}
                                     {formatActivityTime(session.updatedAt)}
                                 </p>
 
                                 <button
+                                    className="sy-btn sy-btn--purple sy-btn--block"
                                     onClick={() =>
-                                        navigate(
-                                            `/workspace/${session.sessionId}`
-                                        )
+                                        navigate(`/workspace/${session.sessionId}`)
                                     }
-                                    style={{
-                                        width: '100%',
-                                        padding: '11px',
-                                        marginTop: '12px',
-                                        border: 'none',
-                                        borderRadius: '8px',
-                                        background: '#edf2ff',
-                                        color: '#3157a5',
-                                        fontWeight: 600,
-                                        cursor: 'pointer'
-                                    }}
                                 >
-                                    Open workspace
+                                    Open workspace <ArrowRight size={16} />
                                 </button>
                             </article>
                         ))}

@@ -1,0 +1,54 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SYNCORA Workspace Recovery Test</title>
+</head>
+<body>
+    <h1>SYNCORA Workspace Recovery Test</h1>
+
+    <h2>Reconstructed Workspace:</h2>
+    <pre id="result">Testing...</pre>
+
+    <script type="module">
+        import { reconstructWorkspace } from './src/services/workspaceRecoveryService.ts';
+
+        const testRecoveryData = {
+            snapshot: {
+                snapshotData: JSON.stringify({
+                    workspace: 'SYNCORA test',
+                    activeTab: 'dashboard',
+                    workflowStep: 2,
+                    unsavedText: 'Snapshot test'
+                }),
+                sequenceNumber: 22
+            },
+            events: [
+                {
+                    eventId: 'test-event-23',
+                    eventType: 'WORKSPACE_UPDATED',
+                    eventData: JSON.stringify({
+                        activeTab: 'reports',
+                        workflowStep: 3,
+                        unsavedText: 'Testing recovery after snapshot'
+                    }),
+                    sequenceNumber: 23
+                }
+            ]
+        };
+
+        try {
+            const restoredWorkspace = reconstructWorkspace(testRecoveryData);
+
+            document.getElementById('result').textContent =
+                JSON.stringify(restoredWorkspace, null, 2);
+
+            console.log('Workspace reconstruction successful:', restoredWorkspace);
+        } catch (error) {
+            document.getElementById('result').textContent = error.message;
+            console.error(error);
+        }
+    </script>
+</body>
+</html>

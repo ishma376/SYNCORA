@@ -42,6 +42,9 @@ import {
     getWorkspaceConflicts
 } from '../services/workspaceConflictRecoveryService';
 import { evaluateCalculation } from '../services/calculationService';
+import { Asterisk } from '../components/BrandMark';
+import WidgetChart from '../components/WidgetChart';
+import ReportsPanel from '../components/ReportsPanel';
 import './WorkspacePage.css';
 
 type WorkspaceTab = 'dashboard' | 'reports' | 'notes';
@@ -96,22 +99,15 @@ function WorkspacePage() {
         workflowDraft
     });
 
-    currentWorkspaceStateRef.current = {
-        activeTab,
-        workflowStep,
-        unsavedText,
-        widgets,
-        selectedWidgetId,
-        calculations,
-        workflowDraft
-    };
-
     const [isUiPositionRestored, setIsUiPositionRestored] = useState(false);
 
     const uiPositionRef = useRef({
         scrollX: 0,
         scrollY: 0,
-        focusedElementId: null as string | null
+        focusedElementId: null as string | null,
+        focusedElementScrollTop: 0,
+        focusedElementSelectionStart: null as number | null,
+        focusedElementSelectionEnd: null as number | null
     });
 
     const [isRestoring, setIsRestoring] = useState(true);
@@ -144,6 +140,26 @@ function WorkspacePage() {
         }>()
     );
     const stompClientRef = useRef<Client | null>(null);
+
+    useEffect(() => {
+        currentWorkspaceStateRef.current = {
+            activeTab,
+            workflowStep,
+            unsavedText,
+            widgets,
+            selectedWidgetId,
+            calculations,
+            workflowDraft
+        };
+    }, [
+        activeTab,
+        workflowStep,
+        unsavedText,
+        widgets,
+        selectedWidgetId,
+        calculations,
+        workflowDraft
+    ]);
 
     const processIncomingWorkspaceEvent = (incomingEvent: {
         eventId: string;
@@ -193,13 +209,50 @@ function WorkspacePage() {
                     // Events sent by this browser update the shared baseline,
                     // but must not be treated as remote conflicts.
                     if (nextEvent.deviceId === deviceId) {
-                        sharedBaselineState.current = {
-                            ...remoteState
+                        const localState = {
+                            ...currentWorkspaceStateRef.current
                         };
+
+                        const baselineState = {
+                            ...sharedBaselineState.current
+                        };
+
+                        const fields: (keyof SyncWorkspaceState)[] = [
+                            'activeTab',
+                            'workflowStep',
+                            'unsavedText',
+                            'widgets',
+                            'selectedWidgetId',
+                            'calculations',
+                            'workflowDraft'
+                        ];
+
+                        const hasUnsharedLocalChanges = fields.some(
+                            field =>
+                                JSON.stringify(localState[field]) !==
+                                JSON.stringify(baselineState[field])
+                        );
+
+                        // Preserve the previous shared baseline while local changes
+                        // still differ from it. This allows competing offline edits
+                        // from another device to be detected.
+                        if (!hasUnsharedLocalChanges) {
+                            sharedBaselineState.current = {
+                                ...remoteState
+                            };
+                        }
                     } else {
                         const localState: SyncWorkspaceState = {
                             ...currentWorkspaceStateRef.current
                         };
+
+                        console.log('CONFLICT TEST STATE:', {
+                            baseline: sharedBaselineState.current.unsavedText,
+                            local: localState.unsavedText,
+                            remote: remoteState.unsavedText,
+                            localDevice: deviceId,
+                            remoteDevice: nextEvent.deviceId
+                        });
 
                         console.log('CONFLICT DETECTION DEBUG:', {
                             currentDeviceId: deviceId,
@@ -207,7 +260,10 @@ function WorkspacePage() {
                             sequenceNumber: nextEvent.sequenceNumber,
                             baselineText: sharedBaselineState.current.unsavedText,
                             localText: localState.unsavedText,
-                            remoteText: remoteState.unsavedText
+                            remoteText: remoteState.unsavedText,
+                            baselineWorkflowStep: sharedBaselineState.current.workflowStep,
+                            localWorkflowStep: localState.workflowStep,
+                            remoteWorkflowStep: remoteState.workflowStep,
                         });
 
                         const result = detectWorkspaceConflicts(
@@ -272,12 +328,29 @@ function WorkspacePage() {
                         );
 
                         if (result.conflicts.length > 0) {
+                            console.log('DETECTED CONFLICTS:', result.conflicts);
                             hasUnresolvedConflictsRef.current = true;
 
-                            setWorkspaceConflicts(previous => [
-                                ...previous,
-                                ...result.conflicts
-                            ]);
+                            console.log(
+                                'CONFLICTS STORED FOR POPUP:',
+                                result.conflicts.length
+                            );
+
+                            setWorkspaceConflicts(previous => {
+                                const incomingFields = new Set(
+                                    result.conflicts.map(conflict => conflict.field)
+                                );
+
+                                const updated = [
+                                    ...previous.filter(
+                                        conflict => !incomingFields.has(conflict.field)
+                                    ),
+                                    ...result.conflicts
+                                ];
+
+                                console.log('UPDATED CONFLICT LIST:', updated);
+                                return updated;
+                            });
                         }
 
                         lastSavedState.current = JSON.stringify(
@@ -523,7 +596,13 @@ function WorkspacePage() {
                 uiPositionRef.current = {
                     scrollX: position.scrollX ?? 0,
                     scrollY: position.scrollY ?? 0,
-                    focusedElementId: position.focusedElementId ?? null
+                    focusedElementId: position.focusedElementId ?? null,
+                    focusedElementScrollTop:
+                        position.focusedElementScrollTop ?? 0,
+                    focusedElementSelectionStart:
+                        position.focusedElementSelectionStart ?? null,
+                    focusedElementSelectionEnd:
+                        position.focusedElementSelectionEnd ?? null
                 };
 
                 requestAnimationFrame(() => {
@@ -533,11 +612,34 @@ function WorkspacePage() {
                     );
 
                     if (uiPositionRef.current.focusedElementId) {
-                        document
-                            .getElementById(
-                                uiPositionRef.current.focusedElementId
-                            )
-                            ?.focus();
+                        const focusedElement = document.getElementById(
+                            uiPositionRef.current.focusedElementId
+                        );
+
+                        focusedElement?.focus();
+
+                        if (focusedElement instanceof HTMLElement) {
+                            focusedElement.scrollTop =
+                                uiPositionRef.current.focusedElementScrollTop ?? 0;
+                        }
+
+                        if (
+                            focusedElement instanceof HTMLTextAreaElement ||
+                            focusedElement instanceof HTMLInputElement
+                        ) {
+                            const selectionStart =
+                                uiPositionRef.current.focusedElementSelectionStart;
+
+                            const selectionEnd =
+                                uiPositionRef.current.focusedElementSelectionEnd;
+
+                            if (selectionStart !== null && selectionEnd !== null) {
+                                focusedElement.setSelectionRange(
+                                    selectionStart,
+                                    selectionEnd
+                                );
+                            }
+                        }
                     }
 
                     setIsUiPositionRestored(true);
@@ -572,10 +674,30 @@ function WorkspacePage() {
                         ? activeElement.id
                         : null;
 
+                const focusedElementScrollTop =
+                    activeElement instanceof HTMLElement
+                        ? activeElement.scrollTop
+                        : 0;
+
+                const focusedElementSelectionStart =
+                    activeElement instanceof HTMLTextAreaElement ||
+                    activeElement instanceof HTMLInputElement
+                        ? activeElement.selectionStart
+                        : null;
+
+                const focusedElementSelectionEnd =
+                    activeElement instanceof HTMLTextAreaElement ||
+                    activeElement instanceof HTMLInputElement
+                        ? activeElement.selectionEnd
+                        : null;
+
                 uiPositionRef.current = {
                     scrollX: window.scrollX,
                     scrollY: window.scrollY,
-                    focusedElementId
+                    focusedElementId,
+                    focusedElementScrollTop,
+                    focusedElementSelectionStart,
+                    focusedElementSelectionEnd
                 };
 
                 localStorage.setItem(
@@ -588,11 +710,13 @@ function WorkspacePage() {
         window.addEventListener('scroll', saveUiPosition);
         document.addEventListener('focusin', saveUiPosition);
         document.addEventListener('focusout', saveUiPosition);
+        document.addEventListener('selectionchange', saveUiPosition);
 
         return () => {
             window.removeEventListener('scroll', saveUiPosition);
             document.removeEventListener('focusin', saveUiPosition);
             document.removeEventListener('focusout', saveUiPosition);
+            document.removeEventListener('selectionchange', saveUiPosition);
             window.clearTimeout(saveTimeout);
         };
     }, [isUiPositionRestored, sessionId, deviceId]);
@@ -1069,10 +1193,7 @@ function WorkspacePage() {
         );
 
         const remainingConflicts = workspaceConflicts.filter(
-            item => !(
-                item.field === conflict.field &&
-                item.sequenceNumber === conflict.sequenceNumber
-            )
+            item => item.field !== conflict.field
         );
 
         setWorkspaceConflicts(remainingConflicts);
@@ -1117,7 +1238,7 @@ function WorkspacePage() {
             <aside className="workspace-sidebar">
 
                 <div className="workspace-logo">
-                    <div className="workspace-logo-icon">S</div>
+                    <div className="workspace-logo-icon"><Asterisk size={21} /></div>
                     <span>SYNCORA</span>
                 </div>
 
@@ -1216,18 +1337,7 @@ function WorkspacePage() {
                             !deviceId ||
                             workspaceConflicts.length > 0
                         }
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            padding: '10px 15px',
-                            border: '1px solid #dce2ed',
-                            borderRadius: '8px',
-                            background: '#ffffff',
-                            color: '#34405a',
-                            cursor: 'pointer',
-                            opacity: isStartingFresh ? 0.6 : 1
-                        }}
+                        className="sy-btn sy-btn--white sy-btn--sm"
                     >
                         <RotateCcw size={16} />
                         {isStartingFresh ? 'Starting...' : 'Start Fresh'}
@@ -1478,7 +1588,7 @@ function WorkspacePage() {
                                         {widgets.map(widget => (
                                             <article
                                                 key={widget.id}
-                                                className={`dashboard-widget ${
+                                                className={`dashboard-widget widget-${widget.type} ${
                                                     selectedWidgetId === widget.id
                                                         ? 'selected'
                                                         : ''
@@ -1497,17 +1607,10 @@ function WorkspacePage() {
                                                 )}
 
                                                 {widget.type === 'chart' && (
-                                                    <div>
-                                                        <p>
-                                                            Chart Type: {widget.chartType}
-                                                        </p>
-
-                                                        {widget.data.map(item => (
-                                                            <p key={item.label}>
-                                                                {item.label}: {item.value}
-                                                            </p>
-                                                        ))}
-                                                    </div>
+                                                    <WidgetChart
+                                                        chartType={widget.chartType}
+                                                        data={widget.data}
+                                                    />
                                                 )}
 
                                                 {widget.type === 'table' && (
@@ -1726,7 +1829,7 @@ function WorkspacePage() {
                                                             }}
                                                         />
 
-                                                        <button
+                                                        <button className="btn-danger"
                                                             type="button"
                                                             onClick={() => {
                                                                 setWidgets(previous =>
@@ -1749,7 +1852,7 @@ function WorkspacePage() {
                                                     </div>
                                                 ))}
 
-                                                <button
+                                                <button className="btn-add"
                                                     type="button"
                                                     onClick={() => {
                                                         setWidgets(previous =>
@@ -1821,7 +1924,7 @@ function WorkspacePage() {
                                                             </div>
                                                         ))}
 
-                                                        <button
+                                                        <button className="btn-danger"
                                                             type="button"
                                                             onClick={() => {
                                                                 setWidgets(previous =>
@@ -1845,7 +1948,7 @@ function WorkspacePage() {
                                                     </div>
                                                 ))}
 
-                                                <button
+                                                <button className="btn-add"
                                                     type="button"
                                                     onClick={() => {
                                                         setWidgets(previous =>
@@ -1876,7 +1979,7 @@ function WorkspacePage() {
                                             </>
                                         )}
 
-                                        <button
+                                        <button className="btn-danger"
                                             type="button"
                                             onClick={() => {
                                                 setWidgets(previous =>
@@ -1900,7 +2003,7 @@ function WorkspacePage() {
                                     Save calculations and resume them across devices.
                                 </p>
 
-                                <button
+                                <button className="btn-add"
                                     type="button"
                                     onClick={() => {
                                         const id = crypto.randomUUID();
@@ -1968,7 +2071,7 @@ function WorkspacePage() {
                                             Status: {calculation.status}
                                         </p>
 
-                                        <button
+                                        <button className="btn-primary"
                                             type="button"
                                             onClick={() => {
                                                 try {
@@ -2001,7 +2104,7 @@ function WorkspacePage() {
                                         </button>
 
                                         {calculationErrors[calculation.id] && (
-                                            <p style={{ color: 'red' }}>
+                                            <p className="calc-error">
                                                 {calculationErrors[calculation.id]}
                                             </p>
                                         )}
@@ -2012,7 +2115,7 @@ function WorkspacePage() {
                                             </p>
                                         )}
 
-                                        <button
+                                        <button className="btn-danger"
                                             type="button"
                                             onClick={() => {
                                                 setCalculations(previous =>
@@ -2116,21 +2219,15 @@ function WorkspacePage() {
                     )}
 
                     {activeTab === 'reports' && (
-                        <section className="workspace-panel">
-                            <h2>Reports</h2>
-                            <p>
-                                Your workspace reports will appear here.
-                            </p>
-
-                            <div className="empty-workspace">
-                                <ChartColumn size={35} />
-                                <h3>No reports yet</h3>
-                                <p>
-                                    This area will contain your reports and
-                                    dashboard visualizations.
-                                </p>
-                            </div>
-                        </section>
+                        <ReportsPanel
+                            workflowStep={workflowStep}
+                            widgets={widgets}
+                            calculations={calculations}
+                            workflowDraft={workflowDraft}
+                            unsavedText={unsavedText}
+                            connectionStatus={connectionStatus}
+                            conflictCount={workspaceConflicts.length}
+                        />
                     )}
 
                     {activeTab === 'notes' && (
@@ -2152,9 +2249,21 @@ function WorkspacePage() {
                                 id="workspace-notes"
                                 className="workspace-notes"
                                 value={unsavedText}
-                                onChange={(event) =>
-                                    setUnsavedText(event.target.value)
-                                }
+                                onChange={(event) => {
+                                    const newText = event.target.value;
+
+                                    currentWorkspaceStateRef.current = {
+                                        ...currentWorkspaceStateRef.current,
+                                        unsavedText: newText
+                                    };
+
+                                    console.log('LOCAL NOTES EDIT:', {
+                                        refText: currentWorkspaceStateRef.current.unsavedText,
+                                        stateText: newText
+                                    });
+
+                                    setUnsavedText(newText);
+                                }}
                                 placeholder="Write your notes here..."
                             />
 

@@ -17,3 +17,8 @@ backend/target/
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Local backup and temporary files
+/data.txt
+/frontend/src.zip
+*.backup

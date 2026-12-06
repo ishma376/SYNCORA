@@ -1,0 +1,257 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SYNCORA WebSocket Test</title>
+</head>
+<body>
+    <h1>SYNCORA WebSocket Test</h1>
+
+    <label>JWT Token</label><br>
+    <input id="token" type="password" style="width:500px"><br><br>
+
+    <label>Session ID</label><br>
+    <input id="sessionId" style="width:500px"><br><br>
+
+    <label>Device ID</label><br>
+    <input id="deviceId" style="width:500px"><br><br>
+
+    <button id="connect">Connect</button>
+    <button id="disconnect">Disconnect</button>
+
+    <h3>Send Workspace Event</h3>
+
+    <label>Event Type</label><br>
+    <input id="eventType" value="WORKSPACE_UPDATED"><br><br>
+
+    <label>Event Data</label><br>
+    <textarea id="eventData" rows="4" cols="60">{"message":"WebSocket test successful"}</textarea><br><br>
+
+    <button id="send">Send Event</button>
+
+    <h3>Connection Status</h3>
+    <p id="status">Disconnected</p>
+
+    <h3>Received Messages</h3>
+    <pre id="messages"></pre>
+
+    <script type="module">
+        import { Client } from '@stomp/stompjs';
+        import {
+            subscribeToSyncConfirmations,
+            queueWorkspaceEvent,
+            replayPendingEvents
+        } from './src/services/offlineSyncManager.ts';
+
+        let client = null;
+        let lastClientEventId = null;
+
+        const status = document.getElementById('status');
+        const messages = document.getElementById('messages');
+
+        // Remember the last successfully received sequence number.
+        let lastSequenceNumber = 0;
+
+        // Store events that arrive out of order until missing events arrive.
+        const bufferedEvents = new Map();
+
+        function processRecoveredEvent(event) {
+
+            const sequenceNumber = Number(event.sequenceNumber);
+
+            if (!sequenceNumber || sequenceNumber <= lastSequenceNumber) {
+                return;
+            }
+
+            bufferedEvents.set(sequenceNumber, event);
+
+            // Process events only in the correct sequence.
+            while (bufferedEvents.has(lastSequenceNumber + 1)) {
+
+                const nextSequence = lastSequenceNumber + 1;
+                const nextEvent = bufferedEvents.get(nextSequence);
+
+                messages.textContent +=
+                    'RECOVERED / RECEIVED EVENT ' + nextSequence + ':\n' +
+                    JSON.stringify(nextEvent, null, 2) + '\n\n';
+
+                bufferedEvents.delete(nextSequence);
+
+                lastSequenceNumber = nextSequence;
+
+                // Persist the recovery position across page reloads.
+                localStorage.setItem(
+                    'syncora_last_sequence_' + event.sessionId,
+                    String(lastSequenceNumber)
+                );
+            }
+        }
+
+        // Download events missed while this device was disconnected.
+        async function recoverMissingEvents(token, sessionId) {
+
+            try {
+                const response = await fetch(
+                    'http://localhost:8080/api/events/session/' +
+                    sessionId +
+                    '/missing?afterSequence=' +
+                    lastSequenceNumber,
+                    {
+                        method: 'GET',
+                        headers: {
+                            'Authorization': 'Bearer ' + token
+                        }
+                    }
+                );
+
+                if (!response.ok) {
+                    throw new Error(
+                        'Recovery failed. HTTP status: ' + response.status
+                    );
+                }
+
+                const missingEvents = await response.json();
+
+                messages.textContent +=
+                    'Missing events downloaded: ' +
+                    missingEvents.length + '\n\n';
+
+                // Process downloaded events in sequence order.
+                missingEvents.forEach(event => {
+                    processRecoveredEvent(event);
+                });
+
+                status.textContent = 'Connected - Recovery complete';
+
+            } catch (error) {
+
+                console.error('Event recovery failed:', error);
+
+                status.textContent = 'Connected - Recovery failed';
+            }
+        }
+
+        document.getElementById('connect').onclick = () => {
+            const token = document.getElementById('token').value.trim();
+            const sessionId = document.getElementById('sessionId').value.trim();
+
+            if (!token || !sessionId) {
+                alert('Enter JWT token and session ID.');
+                return;
+            }
+
+            client = new Client({
+                brokerURL: 'ws://localhost:8080/ws',
+                connectHeaders: {
+                    Authorization: 'Bearer ' + token
+                },
+                reconnectDelay: 5000,
+                onConnect: async () => {
+                    status.textContent = 'Connected - Recovering...';
+
+                    // Load this session's previous recovery position.
+                    const savedSequence = localStorage.getItem(
+                        'syncora_last_sequence_' + sessionId
+                    );
+
+                    lastSequenceNumber = Number(savedSequence || 0);
+
+                    // Listen for live events before starting recovery.
+                    client.subscribe(
+                        '/topic/sessions/' + sessionId,
+                        message => {
+                            try {
+                                const event = JSON.parse(message.body);
+
+                                processRecoveredEvent(event);
+
+                            } catch (error) {
+                                console.error('Could not process live event:', error);
+                            }
+                        }
+                    );
+
+                    // Listen for server confirmations.
+                    subscribeToSyncConfirmations(client);
+
+                    client.subscribe(
+                        '/user/queue/sync-status',
+                        message => {
+                            status.textContent = 'Synced - Server confirmed event';
+
+                            messages.textContent +=
+                                'SERVER CONFIRMATION:\n' +
+                                message.body + '\n\n';
+                        }
+                    );
+
+                    // Download missing events first.
+                    await recoverMissingEvents(token, sessionId);
+
+                    // Replay locally queued events after recovery.
+                    await replayPendingEvents(client);
+                },
+                onStompError: frame => {
+                    status.textContent =
+                        'STOMP error: ' + frame.headers['message'];
+                },
+                onWebSocketError: () => {
+                    status.textContent = 'WebSocket connection error';
+                },
+                onWebSocketClose: () => {
+                    status.textContent = 'Offline - Reconnecting...';
+                },
+                onReconnect: () => {
+                    status.textContent = 'Reconnecting...';
+                }
+            });
+
+            client.activate();
+            status.textContent = 'Connecting...';
+        };
+
+        document.getElementById('disconnect').onclick = () => {
+            if (client) {
+                client.deactivate();
+                status.textContent = 'Disconnected';
+            }
+        };
+
+        document.getElementById('send').onclick = async () => {
+
+            if (!client) {
+                alert('Connect to WebSocket first.');
+                return;
+            }
+
+            const request = {
+                sessionId: document.getElementById('sessionId').value.trim(),
+                deviceId: document.getElementById('deviceId').value.trim(),
+                eventType: document.getElementById('eventType').value,
+                eventData: document.getElementById('eventData').value
+            };
+
+            try {
+                const clientEventId = await queueWorkspaceEvent(
+                    client,
+                    request
+                );
+
+                if (client.connected) {
+                    status.textContent = 'Syncing...';
+                } else {
+                    status.textContent = 'Offline - Event saved locally';
+                }
+
+                messages.textContent +=
+                    'Event queued: ' + clientEventId + '\n\n';
+
+            } catch (error) {
+                console.error('Could not queue event:', error);
+                status.textContent = 'Error saving event locally';
+            }
+        };
+    </script>
+</body>
+</html>
