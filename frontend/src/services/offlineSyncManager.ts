@@ -4,7 +4,9 @@ import { Client } from '@stomp/stompjs';
 import {
     savePendingEvent,
     getPendingEvents,
-    removePendingEventByClientEventId
+    getPendingEventByClientEventId,
+    removePendingEventByClientEventId,
+    removePendingWorkspaceEvents
 } from './offlineService';
 
 // Represents the information needed to send a workspace event.
@@ -13,6 +15,7 @@ interface WorkspaceEventInput {
     deviceId: string;
     eventType: string;
     eventData: string;
+    removeOlderWorkspaceEventsOnConfirmation?: boolean;
 }
 
 // Subscribe to server confirmations.
@@ -31,9 +34,22 @@ export function subscribeToSyncConfirmations(
                 const clientEventId = confirmedEvent.eventId;
 
                 if (clientEventId) {
-                    await removePendingEventByClientEventId(
-                        clientEventId
-                    );
+                    const pendingEvent =
+                        await getPendingEventByClientEventId(clientEventId);
+
+                    // Clean up older workspace updates only when requested.
+                    if (
+                        pendingEvent?.removeOlderWorkspaceEventsOnConfirmation
+                    ) {
+                        await removePendingWorkspaceEvents(
+                            pendingEvent.sessionId,
+                            pendingEvent.deviceId,
+                            clientEventId
+                        );
+                    }
+
+                    // Remove the confirmed event itself.
+                    await removePendingEventByClientEventId(clientEventId);
 
                     console.log(
                         'Event synchronized:',
@@ -86,7 +102,9 @@ export async function queueWorkspaceEvent(
         deviceId: input.deviceId,
         eventType: input.eventType,
         eventData: input.eventData,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        removeOlderWorkspaceEventsOnConfirmation:
+            input.removeOlderWorkspaceEventsOnConfirmation ?? false
     };
 
     // Save first so the event is not lost if sending fails.
@@ -94,7 +112,13 @@ export async function queueWorkspaceEvent(
 
     // Send immediately if the WebSocket is connected.
     if (client.connected) {
-        sendEvent(client, event);
+        sendEvent(client, {
+            clientEventId: event.clientEventId,
+            sessionId: event.sessionId,
+            deviceId: event.deviceId,
+            eventType: event.eventType,
+            eventData: event.eventData
+        });
     }
 
     return event.clientEventId;

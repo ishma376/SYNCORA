@@ -82,6 +82,11 @@ public class EventService {
                     )
                 );
 
+        if ("VIEWER".equals(device.getAccessLevel())) {
+            throw new IllegalArgumentException(
+                    "This device has view-only access.");
+        }
+
         // Check whether this client-generated event ID already exists.
         if (clientEventId != null) {
 

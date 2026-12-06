@@ -10,6 +10,7 @@ export interface PendingEvent {
     eventType: string;
     eventData: string;
     createdAt: string;
+    removeOlderWorkspaceEventsOnConfirmation?: boolean;
 }
 
 // Represents the latest locally saved workspace state.

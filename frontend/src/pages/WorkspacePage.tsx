@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Client } from '@stomp/stompjs';
 import { useNavigate, useParams } from 'react-router-dom';
+import { WS_URL } from '../config';
 import {
     LayoutDashboard,
     FileText,
@@ -26,13 +27,17 @@ import {
 } from '../services/workspaceConflictService';
 import type { WorkspaceConflict } from '../types/workspaceConflict';
 import { initialWorkspaceState } from '../types/workspace';
-import { getOrRegisterDevice } from '../services/deviceService';
+import {
+    getOrRegisterDevice,
+    getDeviceAccess,
+    setDeviceAccess,
+    type DeviceAccessLevel
+} from '../services/deviceService';
 import {
     subscribeToSyncConfirmations,
     queueWorkspaceEvent,
     replayPendingEvents
 } from '../services/offlineSyncManager';
-import { removePendingWorkspaceEvents } from '../services/offlineService';
 import {
     saveWorkspaceRecoverySnapshot,
     getWorkspaceRecoverySnapshot
@@ -41,6 +46,7 @@ import {
     saveWorkspaceConflicts,
     getWorkspaceConflicts
 } from '../services/workspaceConflictRecoveryService';
+import { clearPendingWorkspaceEvents } from '../services/offlineService';
 import { evaluateCalculation } from '../services/calculationService';
 import { Asterisk } from '../components/BrandMark';
 import WidgetChart from '../components/WidgetChart';
@@ -141,6 +147,29 @@ function WorkspacePage() {
     );
     const stompClientRef = useRef<Client | null>(null);
 
+    // Permissions: a VIEWER device can read but not change the workspace.
+    const [accessLevel, setAccessLevel] =
+        useState<DeviceAccessLevel>('EDITOR');
+    const isViewOnly = accessLevel === 'VIEWER';
+
+    useEffect(() => {
+        if (!token || !deviceId) return;
+
+        let cancelled = false;
+
+        getDeviceAccess(token, deviceId)
+            .then(level => {
+                if (!cancelled) setAccessLevel(level);
+            })
+            .catch(error => {
+                console.error('Could not load device access:', error);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [token, deviceId]);
+
     useEffect(() => {
         currentWorkspaceStateRef.current = {
             activeTab,
@@ -168,6 +197,13 @@ function WorkspacePage() {
         eventData: string;
         sequenceNumber: number;
     }) => {
+        // While offline, do not apply anything the server pushes.
+        // The sequence number is not advanced, so the event is
+        // downloaded again by the catch-up step after reconnecting.
+        if (!navigator.onLine) {
+            return;
+        }
+
         // Ignore events that have already been processed.
         if (
             incomingEvent.sequenceNumber <=
@@ -209,38 +245,9 @@ function WorkspacePage() {
                     // Events sent by this browser update the shared baseline,
                     // but must not be treated as remote conflicts.
                     if (nextEvent.deviceId === deviceId) {
-                        const localState = {
-                            ...currentWorkspaceStateRef.current
+                        sharedBaselineState.current = {
+                            ...remoteState
                         };
-
-                        const baselineState = {
-                            ...sharedBaselineState.current
-                        };
-
-                        const fields: (keyof SyncWorkspaceState)[] = [
-                            'activeTab',
-                            'workflowStep',
-                            'unsavedText',
-                            'widgets',
-                            'selectedWidgetId',
-                            'calculations',
-                            'workflowDraft'
-                        ];
-
-                        const hasUnsharedLocalChanges = fields.some(
-                            field =>
-                                JSON.stringify(localState[field]) !==
-                                JSON.stringify(baselineState[field])
-                        );
-
-                        // Preserve the previous shared baseline while local changes
-                        // still differ from it. This allows competing offline edits
-                        // from another device to be detected.
-                        if (!hasUnsharedLocalChanges) {
-                            sharedBaselineState.current = {
-                                ...remoteState
-                            };
-                        }
                     } else {
                         const localState: SyncWorkspaceState = {
                             ...currentWorkspaceStateRef.current
@@ -490,6 +497,58 @@ function WorkspacePage() {
 
             } catch (error) {
                 console.error('Workspace restoration failed:', error);
+
+                // Offline or server unreachable: rebuild from this device's own copy.
+                try {
+                    const localSnapshot = await getWorkspaceRecoverySnapshot(
+                        sessionId!,
+                        deviceId!
+                    );
+
+                    if (!cancelled && localSnapshot) {
+                        const localState = JSON.parse(
+                            localSnapshot.workspaceData
+                        ) as SyncWorkspaceState;
+
+                        const savedBaseline = localStorage.getItem(
+                            `syncora-baseline-${sessionId}-${deviceId}`
+                        );
+
+                        const baseline: SyncWorkspaceState = savedBaseline
+                            ? JSON.parse(savedBaseline)
+                            : localState;
+
+                        if (
+                            ['dashboard', 'reports', 'notes'].includes(
+                                localState.activeTab
+                            )
+                        ) {
+                            setActiveTab(localState.activeTab as WorkspaceTab);
+                        }
+
+                        setWorkflowStep(localState.workflowStep);
+                        setUnsavedText(localState.unsavedText);
+                        setWidgets(localState.widgets ?? []);
+                        setSelectedWidgetId(localState.selectedWidgetId ?? null);
+                        setCalculations(localState.calculations ?? []);
+                        setWorkflowDraft(
+                            localState.workflowDraft ?? {
+                                formData: {},
+                                completedActions: []
+                            }
+                        );
+
+                        lastSequenceNumberRef.current =
+                            localSnapshot.baseSequenceNumber;
+                        sharedBaselineState.current = baseline;
+                        currentWorkspaceStateRef.current = localState;
+                        lastSavedState.current = JSON.stringify(baseline);
+
+                        console.log('Workspace restored from local copy (offline).');
+                    }
+                } catch (fallbackError) {
+                    console.error('Local fallback failed:', fallbackError);
+                }
             } finally {
                 if (!cancelled) {
                     setIsRestoring(false);
@@ -533,7 +592,7 @@ function WorkspacePage() {
     }, [token, userId, deviceId]);
 
     useEffect(() => {
-        if (!sessionId || !deviceId) return;
+        if (!sessionId || !deviceId || isRestoring) return;
 
         let cancelled = false;
 
@@ -542,17 +601,46 @@ function WorkspacePage() {
                 const savedConflicts =
                     await getWorkspaceConflicts(sessionId, deviceId);
 
-                if (!cancelled && savedConflicts.length > 0) {
-                    setWorkspaceConflicts(
-                        savedConflicts as typeof workspaceConflicts
+                if (cancelled) return;
+
+                const validConflicts = (
+                    savedConflicts as WorkspaceConflict[]
+                ).filter(conflict => {
+                    const field = conflict.field;
+
+                    const currentBaseline =
+                        sharedBaselineState.current[field];
+
+                    const currentLocal =
+                        currentWorkspaceStateRef.current[field];
+
+                    // A saved conflict is valid only if its original
+                    // local and remote values still match current state.
+                    return (
+                        JSON.stringify(currentBaseline) ===
+                            JSON.stringify(conflict.serverValue) &&
+                        JSON.stringify(currentLocal) ===
+                            JSON.stringify(conflict.localValue) &&
+                        JSON.stringify(currentLocal) !==
+                            JSON.stringify(currentBaseline)
                     );
+                });
 
-                    hasUnresolvedConflictsRef.current = true;
+                setWorkspaceConflicts(validConflicts);
 
-                    console.log('Unresolved workspace conflicts restored.');
+                hasUnresolvedConflictsRef.current =
+                    validConflicts.length > 0;
+
+                if (validConflicts.length > 0) {
+                    console.log('Valid unresolved conflicts restored.');
+                } else if (savedConflicts.length > 0) {
+                    console.log('Stale workspace conflicts discarded.');
                 }
             } catch (error) {
-                console.error('Could not restore workspace conflicts:', error);
+                console.error(
+                    'Could not restore workspace conflicts:',
+                    error
+                );
             } finally {
                 if (!cancelled) {
                     setConflictsRestored(true);
@@ -566,7 +654,7 @@ function WorkspacePage() {
         return () => {
             cancelled = true;
         };
-    }, [sessionId, deviceId]);
+    }, [sessionId, deviceId, isRestoring]);
 
     useEffect(() => {
         if (!sessionId || !deviceId || !conflictsRestored) return;
@@ -740,7 +828,7 @@ function WorkspacePage() {
         }
 
         const client = new Client({
-            brokerURL: 'ws://localhost:8080/ws',
+            brokerURL: WS_URL,
 
             connectHeaders: {
                 Authorization: 'Bearer ' + token
@@ -787,30 +875,7 @@ function WorkspacePage() {
 
                 // Download events missed while this device was disconnected.
                 try {
-                    const missingEvents = await fetchMissingWorkspaceEvents(
-                        token!,
-                        sessionId!,
-                        recoveryStartSequence
-                    );
-
-                    console.log(
-                        'Missed events downloaded:',
-                        missingEvents.length
-                    );
-
-                    // Process downloaded events in sequence order.
-                    for (const event of missingEvents) {
-                        processIncomingWorkspaceEvent(event);
-                    }
-
-                    // Replay locally saved offline events.
-                    if (hasUnresolvedConflictsRef.current) {
-                        console.warn(
-                            'Pending events are paused until conflicts are resolved.'
-                        );
-                    } else {
-                        await replayPendingEvents(client);
-                    }
+                    await catchUpWithServer();
                 } catch (error) {
                     console.error('Missed-event recovery failed:', error);
                 }
@@ -846,16 +911,65 @@ function WorkspacePage() {
 
         stompClientRef.current = client;
 
-        // Replay pending events when browser connectivity returns.
+        // Download what this device missed, merge it, then send local changes.
+        const catchUpWithServer = async () => {
+            if (!navigator.onLine || !client.connected) return;
+
+            const missingEvents = await fetchMissingWorkspaceEvents(
+                token!,
+                sessionId!,
+                lastSequenceNumberRef.current
+            );
+
+            console.log('Missed events downloaded:', missingEvents.length);
+
+            for (const event of missingEvents) {
+                processIncomingWorkspaceEvent(event);
+            }
+
+            if (hasUnresolvedConflictsRef.current) {
+                console.warn(
+                    'Pending events are paused until conflicts are resolved.'
+                );
+                return;
+            }
+
+            if (missingEvents.length > 0) {
+                // Queued events hold the full old state and would overwrite
+                // the remote changes just merged. Replace them with one event
+                // containing the merged state (only if it differs from the server).
+                await clearPendingWorkspaceEvents(sessionId!, deviceId!);
+
+                const mergedJSON = JSON.stringify(
+                    currentWorkspaceStateRef.current
+                );
+
+                if (mergedJSON !== lastSavedState.current) {
+                    await queueWorkspaceEvent(client, {
+                        sessionId: sessionId!,
+                        deviceId: deviceId!,
+                        eventType: 'WORKSPACE_UPDATED',
+                        eventData: mergedJSON
+                    });
+                    lastSavedState.current = mergedJSON;
+                }
+                return;
+            }
+
+            await replayPendingEvents(client);
+        };
+
         const handleBrowserOnline = () => {
             console.log('Browser connection restored.');
             setConnectionStatus(
                 client.connected ? 'online' : 'reconnecting'
             );
 
+            // If the socket survived the offline period, onConnect will not
+            // run again, so catch up here. If it did not, onConnect does it.
             if (client.connected) {
-                void replayPendingEvents(client).catch(error => {
-                    console.error('Pending event replay failed:', error);
+                void catchUpWithServer().catch(error => {
+                    console.error('Catch-up after reconnect failed:', error);
                 });
             } else {
                 console.log(
@@ -867,6 +981,9 @@ function WorkspacePage() {
         const handleBrowserOffline = () => {
             console.log('Browser connection lost.');
             setConnectionStatus('offline');
+
+            // Drop the socket so no server updates arrive while offline.
+            client.forceDisconnect();
         };
 
         window.addEventListener('online', handleBrowserOnline);
@@ -890,6 +1007,7 @@ function WorkspacePage() {
             !sessionId ||
             !deviceId ||
             !lastSavedState.current ||
+            isViewOnly ||
             workspaceConflicts.length > 0
         ) {
             return;
@@ -951,6 +1069,7 @@ function WorkspacePage() {
         token,
         sessionId,
         deviceId,
+        isViewOnly,
         workspaceConflicts
     ]);
 
@@ -983,6 +1102,13 @@ function WorkspacePage() {
                     deviceId,
                     JSON.stringify(currentState),
                     lastSequenceNumberRef.current
+                );
+
+                // Remember the last shared state, so offline edits can be
+                // compared with it after a reload.
+                localStorage.setItem(
+                    `syncora-baseline-${sessionId}-${deviceId}`,
+                    JSON.stringify(sharedBaselineState.current)
                 );
 
                 console.log('Local recovery snapshot saved.');
@@ -1060,18 +1186,13 @@ function WorkspacePage() {
                 throw new Error('Synchronization is not initialized.');
             }
 
-            const freshEventId = await queueWorkspaceEvent(client, {
+            await queueWorkspaceEvent(client, {
                 sessionId,
                 deviceId,
                 eventType: 'WORKSPACE_UPDATED',
-                eventData: JSON.stringify(freshState)
+                eventData: JSON.stringify(freshState),
+                removeOlderWorkspaceEventsOnConfirmation: true
             });
-
-            await removePendingWorkspaceEvents(
-                sessionId,
-                deviceId,
-                freshEventId
-            );
 
             currentWorkspaceStateRef.current = freshState;
             sharedBaselineState.current = { ...freshState };
@@ -1097,6 +1218,20 @@ function WorkspacePage() {
             alert('Could not reset the workspace. Please try again.');
         } finally {
             setIsStartingFresh(false);
+        }
+    }
+
+    async function handleToggleAccess() {
+        if (!token || !deviceId) return;
+
+        const nextLevel: DeviceAccessLevel =
+            accessLevel === 'EDITOR' ? 'VIEWER' : 'EDITOR';
+
+        try {
+            setAccessLevel(await setDeviceAccess(token, deviceId, nextLevel));
+        } catch (error) {
+            console.error('Could not change access level:', error);
+            alert('Could not change access level. Please try again.');
         }
     }
 
@@ -1209,18 +1344,13 @@ function WorkspacePage() {
                     throw new Error('Synchronization is not ready.');
                 }
 
-                const resolvedEventId = await queueWorkspaceEvent(client, {
+                await queueWorkspaceEvent(client, {
                     sessionId,
                     deviceId,
                     eventType: 'WORKSPACE_UPDATED',
-                    eventData: JSON.stringify(nextState)
+                    eventData: JSON.stringify(nextState),
+                    removeOlderWorkspaceEventsOnConfirmation: true
                 });
-
-                await removePendingWorkspaceEvents(
-                    sessionId,
-                    deviceId,
-                    resolvedEventId
-                );
 
                 lastSavedState.current = JSON.stringify(nextState);
 
@@ -1249,6 +1379,7 @@ function WorkspacePage() {
                         activeTab === 'dashboard' ? 'active' : ''
                     }`}
                     onClick={() => setActiveTab('dashboard')}
+                    disabled={isViewOnly}
                 >
                     <LayoutDashboard size={19} />
                     Dashboard
@@ -1259,6 +1390,7 @@ function WorkspacePage() {
                         activeTab === 'reports' ? 'active' : ''
                     }`}
                     onClick={() => setActiveTab('reports')}
+                    disabled={isViewOnly}
                 >
                     <ChartColumn size={19} />
                     Reports
@@ -1269,6 +1401,7 @@ function WorkspacePage() {
                         activeTab === 'notes' ? 'active' : ''
                     }`}
                     onClick={() => setActiveTab('notes')}
+                    disabled={isViewOnly}
                 >
                     <FileText size={19} />
                     Notes
@@ -1309,6 +1442,17 @@ function WorkspacePage() {
                         <h1>My Workspace</h1>
                     </div>
 
+                    <span className={`access-badge ${isViewOnly ? 'viewer' : 'editor'}`}>
+                        {isViewOnly ? 'View only' : 'Editor'}
+                    </span>
+                    <button
+                        onClick={() => void handleToggleAccess()}
+                        disabled={!deviceId}
+                        className="sy-btn sy-btn--white sy-btn--sm"
+                    >
+                        {isViewOnly ? 'Switch to Editor' : 'Switch to View only'}
+                    </button>
+
                     <div className={`workspace-status ${connectionStatus}`}>
                         <span className="workspace-status-dot"></span>
 
@@ -1332,6 +1476,7 @@ function WorkspacePage() {
                     <button
                         onClick={() => void handleStartFresh()}
                         disabled={
+                            isViewOnly ||
                             isStartingFresh ||
                             isRestoring ||
                             !deviceId ||
@@ -1344,7 +1489,7 @@ function WorkspacePage() {
                     </button>
                 </header>
 
-                <section className="workspace-content">
+                <section className="workspace-content" inert={isViewOnly}>
 
                     {workspaceConflicts.length > 0 && (
                         <section className="workspace-panel">

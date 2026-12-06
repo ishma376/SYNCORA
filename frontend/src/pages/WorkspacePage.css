@@ -34,6 +34,10 @@
 .workspace-breadcrumb { display: flex; align-items: center; gap: 7px; margin: 0 0 6px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
 .workspace-header h1 { margin: 0; font-family: var(--font-display); font-size: 28px; font-weight: 800; letter-spacing: -0.7px; }
 
+.access-badge { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.access-badge.editor { background: rgba(34,197,94,.18); color: #22c55e; }
+.access-badge.viewer { background: rgba(250,204,21,.18); color: #facc15; }
+
 .workspace-status { display: flex; align-items: center; gap: 8px; padding: 9px 15px; border: 2px solid var(--purple); border-radius: 99px; background: #c9f2c0; color: var(--purple); font-size: 12px; font-weight: 800; box-shadow: 0 4px 0 var(--purple); }
 .workspace-status.offline { background: #ffb59a; }
 .workspace-status.reconnecting { background: var(--lilac); }

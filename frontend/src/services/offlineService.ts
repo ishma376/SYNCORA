@@ -26,6 +26,17 @@ export async function getPendingEventCount(): Promise<number> {
     return offlineDB.pendingEvents.count();
 }
 
+// Find a pending event using its client-generated ID.
+export async function getPendingEventByClientEventId(
+    clientEventId: string
+): Promise<PendingEvent | undefined> {
+    const events = await offlineDB.pendingEvents.toArray();
+
+    return events.find(
+        event => event.clientEventId === clientEventId
+    );
+}
+
 // Remove a pending event after the server confirms its client-generated ID.
 export async function removePendingEventByClientEventId(
     clientEventId: string
@@ -41,12 +52,23 @@ export async function removePendingEventByClientEventId(
     }
 }
 
-// Remove outdated full-workspace updates after a conflict is resolved.
+// Remove older pending workspace updates after a newer event is confirmed.
 export async function removePendingWorkspaceEvents(
     sessionId: string,
     deviceId: string,
     keepClientEventId: string
 ): Promise<void> {
+
+    const events = await offlineDB.pendingEvents.toArray();
+
+    const confirmedEvent = events.find(
+        event => event.clientEventId === keepClientEventId
+    );
+
+    if (confirmedEvent?.id === undefined) {
+        return;
+    }
+
     await offlineDB.pendingEvents
         .where('sessionId')
         .equals(sessionId)
@@ -54,7 +76,24 @@ export async function removePendingWorkspaceEvents(
             event =>
                 event.deviceId === deviceId &&
                 event.eventType === 'WORKSPACE_UPDATED' &&
-                event.clientEventId !== keepClientEventId
+                event.id !== undefined &&
+                event.id < confirmedEvent.id!
+        )
+        .delete();
+}
+
+// Remove every queued workspace update of this device for a session.
+export async function clearPendingWorkspaceEvents(
+    sessionId: string,
+    deviceId: string
+): Promise<void> {
+    await offlineDB.pendingEvents
+        .where('sessionId')
+        .equals(sessionId)
+        .filter(
+            event =>
+                event.deviceId === deviceId &&
+                event.eventType === 'WORKSPACE_UPDATED'
         )
         .delete();
 }

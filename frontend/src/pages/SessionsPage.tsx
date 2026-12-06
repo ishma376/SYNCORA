@@ -36,6 +36,19 @@ function formatActivityTime(dateString?: string) {
     return new Date(dateString).toLocaleString();
 }
 
+function describeResume(r: RecoveryPreview): string {
+    const area =
+        r.activeTab === 'dashboard' ? 'the dashboard'
+        : r.activeTab === 'reports' ? 'the reports'
+        : 'your notes';
+
+    const unsaved = r.unsavedText.trim().length > 0
+        ? `with ${r.unsavedText.trim().length} characters of unsaved work`
+        : 'with no unsaved work';
+
+    return `You were editing ${area}, at workflow Step ${r.workflowStep}, ${unsaved}.`;
+}
+
 interface RecoveryPreview {
     activeTab: string;
     workflowStep: number;
@@ -254,6 +267,10 @@ function SessionsPage() {
                                     <p className="resume-time">
                                         <Clock size={14} />
                                         Last active: {formatActivityTime(sessions[0].updatedAt)}
+                                    </p>
+
+                                    <p className="resume-sentence">
+                                        {describeResume(latestRecovery)}
                                     </p>
 
                                     <div className="resume-facts">

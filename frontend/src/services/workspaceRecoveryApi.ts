@@ -2,8 +2,9 @@
 import { reconstructWorkspace } from './workspaceRecoveryService';
 import { initialWorkspaceState } from '../types/workspace';
 import type { WorkspaceState } from '../types/workspace';
+import { API_URL } from '../config';
 
-const API_BASE_URL = 'http://localhost:8080/api/snapshots';
+const API_BASE_URL = `${API_URL}/api/snapshots`;
 
 interface RecoverySnapshot {
     snapshotData: string;
@@ -152,7 +153,7 @@ export async function fetchMissingWorkspaceEvents(
 ): Promise<RecoveryEvent[]> {
 
     const response = await fetch(
-        `http://localhost:8080/api/events/session/${sessionId}/missing?afterSequence=${afterSequence}`,
+        `${API_URL}/api/events/session/${sessionId}/missing?afterSequence=${afterSequence}`,
         {
             method: 'GET',
             headers: {

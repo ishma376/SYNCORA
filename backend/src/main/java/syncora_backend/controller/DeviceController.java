@@ -74,6 +74,26 @@ public class DeviceController {
         return ResponseEntity.ok(toResponse(device));
     }
 
+    @PutMapping("/{deviceId}/access")
+    public ResponseEntity<?> updateAccess(
+            @PathVariable UUID deviceId,
+            @RequestBody Map<String, String> body,
+            Authentication authentication) {
+
+        try {
+            UUID userId = UUID.fromString(authentication.getName());
+
+            Device device = deviceService.updateAccessLevel(
+                    deviceId, userId, body.get("accessLevel"));
+
+            return ResponseEntity.ok(toResponse(device));
+
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("message", exception.getMessage()));
+        }
+    }
+
     // Convert Device entity into a safe API response
     private Map<String, Object> toResponse(Device device) {
 
@@ -82,6 +102,7 @@ public class DeviceController {
         response.put("deviceId", device.getDeviceId());
         response.put("deviceName", device.getDeviceName());
         response.put("deviceType", device.getDeviceType());
+        response.put("accessLevel", device.getAccessLevel());
         response.put("createdAt", device.getCreatedAt());
         response.put("lastSeenAt", device.getLastSeenAt());
 

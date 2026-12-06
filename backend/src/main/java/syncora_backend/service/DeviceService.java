@@ -64,4 +64,26 @@ public class DeviceService {
                     )
                 );
     }
+
+    @Transactional
+    public Device updateAccessLevel(
+            UUID deviceId,
+            UUID userId,
+            String accessLevel) {
+
+        if (!"EDITOR".equals(accessLevel) && !"VIEWER".equals(accessLevel)) {
+            throw new IllegalArgumentException(
+                    "Access level must be EDITOR or VIEWER.");
+        }
+
+        Device device = deviceRepository
+                .findByDeviceIdAndUser_UserId(deviceId, userId)
+                .orElseThrow(() ->
+                    new IllegalArgumentException(
+                        "Device not found or access denied."));
+
+        device.setAccessLevel(accessLevel);
+
+        return deviceRepository.save(device);
+    }
 }

@@ -36,6 +36,7 @@
 .resume-card .card-icon { border-color: var(--yellow); box-shadow: 0 4px 0 #0f0020; }
 .resume-name { margin: 0 0 8px; font-family: var(--font-display); font-size: 28px; font-weight: 800; letter-spacing: -0.6px; color: var(--yellow); }
 .resume-time { display: flex; align-items: center; gap: 7px; margin: 0 0 18px; color: var(--lilac); font-size: 13px; }
+.resume-sentence { margin: 0 0 18px; font-size: 15px; font-weight: 600; line-height: 1.5; }
 .resume-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
 .resume-facts div { display: flex; flex-direction: column; gap: 4px; padding: 11px 12px; border-radius: 12px; background: var(--purple-2); border: 1px solid rgba(188, 172, 206, 0.35); min-width: 0; }
 .resume-facts span { color: var(--lilac); font-size: 11px; }

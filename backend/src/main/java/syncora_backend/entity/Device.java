@@ -32,6 +32,10 @@ public class Device {
     @Column(name = "last_seen_at", nullable = false)
     private LocalDateTime lastSeenAt;
 
+    @Column(name = "access_level", nullable = false, length = 20,
+            columnDefinition = "varchar(20) default 'EDITOR'")
+    private String accessLevel = "EDITOR";
+
     public Device() {
     }
 
@@ -88,5 +92,13 @@ public class Device {
 
     public LocalDateTime getLastSeenAt() {
         return lastSeenAt;
+    }
+
+    public String getAccessLevel() {
+        return accessLevel;
+    }
+
+    public void setAccessLevel(String accessLevel) {
+        this.accessLevel = accessLevel;
     }
 }
