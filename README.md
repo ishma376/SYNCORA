@@ -14,7 +14,7 @@ work, your components and your calculations. It restores working context, not ju
 | **Project ID** | SNH-WD-01 |
 | **Live website** | https://syncora-wine.vercel.app |
 | **Backend API** | https://syncora-backend-zqs8.onrender.com |
-| **Demo video** | _Add your video link here_ |
+| **Demo video** |https://youtu.be/5nnxGDrAFdo?si=7gJA0Rmx6CxZ25mo |
 
 ---
 
