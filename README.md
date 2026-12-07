@@ -43,14 +43,7 @@ still waking up.
 > The Neon database project must stay active in the Neon console for the deployed app to
 > work. If the Neon project is deleted or suspended, login and sync stop working.
 
-**Demo account** (optional, create this before submitting):
 
-```
-Email:    demo@syncora.com
-Password: (add a throwaway password here — do not reuse a real one)
-```
-
----
 
 ## 1. The problem
 
